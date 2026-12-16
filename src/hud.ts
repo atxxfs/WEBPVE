@@ -1,0 +1,170 @@
+import { config } from "./config.ts";
+import type { Game } from "./game.ts";
+import type { View } from "./view.ts";
+
+// uiGame.py pvePlayerList / pveTime / statusBar / pveFuncDlg 的客户区坐标。
+export function createHud(view: View, use: (slot: number) => void) {
+  const c = document
+    .querySelector<HTMLCanvasElement>("#hud")!
+    .getContext("2d")!;
+  const profile = document.getElementById("identity")!;
+  c.imageSmoothingEnabled = false;
+  c.textBaseline = "top";
+  c.font = '12px SimSun, "宋体", serif';
+  function image(key: string, x: number, y: number, i = 0, w?: number) {
+    const f = view.frames[key]?.[i];
+    if (!f) return;
+    const r = f.tex.frame;
+    c.drawImage(
+      view.image,
+      r.x,
+      r.y,
+      r.width,
+      r.height,
+      x + f.dx,
+      y + f.dy,
+      w ?? r.width,
+      r.height,
+    );
+  }
+  function digits(value: number, x: number) {
+    const s = String(value);
+    for (let j = 0; j < s.length; j++)
+      image("itemNum", x + (j - s.length + 1) * 10, 582, +s[j]);
+  }
+  function mask(key: string, x: number, y: number, fraction: number) {
+    if (fraction <= 0) return;
+    c.save();
+    c.beginPath();
+    c.moveTo(x + 25, y + 25);
+    c.arc(
+      x + 25,
+      y + 25,
+      48,
+      -Math.PI / 2,
+      -Math.PI / 2 + Math.PI * 2 * fraction,
+    );
+    c.clip();
+    image(key, x, y);
+    c.restore();
+  }
+  const slots = config.slots.map(({ name, tip }, k) => {
+    const b = document.createElement("button");
+    b.title = k + 1 + " " + name + " · " + tip;
+    b.setAttribute("aria-label", b.title);
+    b.style.left = 177 + 54 * k + "px";
+    b.onclick = () => {
+      b.blur();
+      use(k);
+    };
+    document.getElementById("items")!.append(b);
+    return b;
+  });
+  const buttons = [
+    ["storage", "btn_storage", 635, 548],
+    ["leave", "btn_leavegame", 732, 546],
+  ] as const;
+  const states = [0, 0];
+  for (const [i, [id]] of buttons.entries()) {
+    const b = document.getElementById(id)!;
+    b.onpointerenter = () => (states[i] = 2);
+    b.onpointerleave = b.onpointercancel = () => (states[i] = 0);
+    b.onpointerdown = () => (states[i] = 3);
+    b.onpointerup = () => (states[i] = 2);
+  }
+  return (g: Game) => {
+    const { player: p, now } = g;
+    c.clearRect(0, 0, 800, 600);
+    // FUN_005ac606，005abe96 收到伤害后保持 900 ms。
+    for (const a of [p, ...g.enemies]) {
+      if (now - a.hitAt < 900) {
+        c.fillStyle = "#ff0000";
+        c.fillText(
+          "HP-" + a.lost,
+          Math.floor(a.x - view.left) - 5,
+          Math.floor(a.y - view.top) - 60,
+        );
+      }
+    }
+    c.globalAlpha = 0.8;
+    if (view.frames.portrait) image("portrait", 2, 80);
+    else image("actor" + p.image + "stand", 30, 130, 3);
+    image("mask_player", 0, 120);
+    c.globalAlpha = 1;
+    c.fillStyle = "#00ffff";
+    c.fillText(String(p.hp), 1, 124);
+    image("img_playerLife", 0, 136, 0, Math.ceil((90 * p.hp) / p.max));
+    image("tie", 0, 140);
+    image("medal", 0, 140);
+    c.fillStyle = "#fffaec";
+    c.fillText(config.player.nickname, 26, 146, 96);
+    const label =
+      config.player.nickname +
+      " · 等级 " +
+      config.player.level +
+      " · HP " +
+      p.hp +
+      "/" +
+      p.max;
+    if (profile.title !== label) {
+      profile.title = label;
+      profile.setAttribute("aria-label", label);
+    }
+    const pad = (n: number) => String(Math.floor(n) % 100).padStart(2, "0");
+    const time = pad(now / 60000) + ":" + pad((now / 1000) % 60);
+    const r = view.frames.number3[0].tex.frame;
+    for (let i = 0; i < time.length; i++) {
+      const glyph = time[i] === ":" ? 11 : +time[i];
+      c.drawImage(
+        view.image,
+        r.x + glyph * 27,
+        r.y,
+        27,
+        36,
+        650 + 27 * i,
+        20,
+        27,
+        36,
+      );
+    }
+    c.fillStyle = "#1898df";
+    c.fillRect(0, 540, 623, 60);
+    image("dlg_statusBar", 0, 540);
+    digits(g.capacity - g.bombs.size, 48);
+    digits(g.range, 99);
+    digits(
+      Math.max(
+        0,
+        (g.battle.levels[config.player.level]?.speed ?? 0) +
+          Math.round(
+            (g.speed(p, config.player.speed) - config.player.speed) /
+              config.rules.speedPerPoint,
+          ),
+      ),
+      150,
+    );
+    if (g.bombs.size >= g.capacity)
+      mask(
+        "img_maskCycle",
+        2,
+        542,
+        (Math.min(...Array.from(g.bombs.values(), (b) => b.due)) - now) /
+          config.fuseMs,
+      );
+    slots.forEach((button, i) => {
+      const id = config.slots[i].icon,
+        left = g.cooldown[i] - now;
+      if (g.bag[i]) image("item" + id, 185 + 54 * i, 540);
+      digits(g.bag[i], 200 + 52 * i);
+      mask(
+        "img_itemMask",
+        177 + 54 * i,
+        546,
+        left / g.battle.abilities[id].interval,
+      );
+      button.disabled = !g.bag[i] || left > 0 || p.busy > now;
+    });
+    image("dlg_pveFunc", 620, 538);
+    buttons.forEach(([, key, x, y], i) => image(key, x, y, states[i]));
+  };
+}

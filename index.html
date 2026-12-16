@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>QQ堂 · 探险模式</title>
+  </head>
+  <body>
+    <div id="loading">正在装载探险地图…</div>
+    <main id="game" hidden>
+      <div id="field">
+        <canvas id="hud" width="800" height="600"></canvas>
+        <div id="identity" role="status"></div>
+        <div id="items"></div>
+        <button id="storage" title="仓库" aria-label="仓库"></button>
+        <button id="leave" title="返回" aria-label="返回"></button>
+        <div id="notice" hidden></div>
+        <div id="overlay" hidden>
+          <div>
+            <h2 id="result"></h2>
+            <div id="inventory" hidden></div>
+            <button id="resume">继续探险</button>
+          </div>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
