@@ -136,7 +136,7 @@ async function start() {
     if (
       !pressed.isArrow(key) &&
       !n &&
-      !["Space", "Escape", "KeyP", "Enter", "KeyM"].includes(key)
+      !["Space", "Escape", "KeyP", "Enter", "KeyM", "F8"].includes(key)
     )
       return;
     if (
@@ -146,6 +146,10 @@ async function start() {
       return;
     e.preventDefault();
     if (e.repeat) return;
+    if (key === "F8") {
+      game.showNames = !game.showNames;
+      return;
+    }
     if (key === "KeyM") {
       sound.toggle();
       return;

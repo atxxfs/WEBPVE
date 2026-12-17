@@ -1,17 +1,11 @@
-import {
-  Application,
-  Container,
-  Graphics,
-  Rectangle,
-  Sprite,
-  Texture,
-} from "pixi.js";
+import { Application, Container, Rectangle, Sprite, Texture } from "pixi.js";
 
 import { config } from "./config.ts";
 import type { SoundBank } from "./cues.ts";
 import { readEffect } from "./effect.ts";
-import { type Game, READY_MS } from "./game.ts";
-import { TILE, type Piece } from "./map.ts";
+import { type Game, READY_MS, DESTRUCTION_MS } from "./game.ts";
+import { TILE, directions, type Piece } from "./map.ts";
+import { anchor } from "./placement.ts";
 import type { Battle } from "./skills.ts";
 
 export const WIDTH = 800,
@@ -30,7 +24,6 @@ export class View {
   sounds!: SoundBank;
   app = new Application();
   world = new Container();
-  under = new Graphics();
 
   pool: Sprite[] = [];
   used = 0;
@@ -71,8 +64,7 @@ export class View {
       );
     }
     this.world.sortableChildren = true;
-    this.under.zIndex = 1;
-    this.world.addChild(this.under);
+
     this.app.stage.addChild(this.world);
     document.querySelector("#field")!.prepend(this.app.canvas);
     return manifest.battle as Battle;
@@ -141,7 +133,6 @@ export class View {
   }
   render(g: Game) {
     this.used = 0;
-    this.under.clear();
 
     const p = g.player,
       b = g.board,
@@ -162,7 +153,22 @@ export class View {
       const { info, index, layer } = piece;
       const x = sx(index) - info.dx,
         y = sy(index) - info.dy;
-      const name = (age === undefined ? "tile" : "die") + info.id;
+      // 006141f9 / 0061423f 使用 Entrance_Enter.eff，00582d20 按 IMG 帧数结束。
+      const enterInterval = this.fx["Entrance_Enter.eff"].interval;
+      const trigger = "trigger" + info.id;
+      const elapsed = now - (piece.enteredAt ?? -Infinity);
+      const active =
+        age === undefined &&
+        elapsed < (this.frames[trigger]?.length ?? 0) * enterInterval;
+      const interval = active
+        ? enterInterval
+        : this.fx["default_MapElement.eff"].interval;
+      const name =
+        age !== undefined
+          ? "die" + info.id
+          : active
+            ? trigger
+            : "tile" + info.id;
       const list = this.frames[name];
       if (
         !list ||
@@ -173,10 +179,12 @@ export class View {
       )
         return;
       // FUN_005ef283 / 005ef2cf，共用 default_MapElement.eff，销毁状态计时 500。
-      if (age !== undefined && age >= 500) return;
-      const f = Math.floor(
-        (age ?? now) / this.fx["default_MapElement.eff"].interval,
-      );
+      if (
+        age !== undefined &&
+        (age >= DESTRUCTION_MS || age >= list.length * interval)
+      )
+        return;
+      const f = Math.floor((age ?? (active ? elapsed : now)) / interval);
       const z =
         layer === 2
           ? 0
@@ -200,6 +208,7 @@ export class View {
         sy(index) + 28,
       );
     for (const { index, due } of g.bombs.values()) {
+      if (b.covers[index]) continue;
       const x = sx(index),
         y = sy(index);
       this.draw(
@@ -210,14 +219,22 @@ export class View {
         y + 29,
       );
     }
-    for (const [i, end] of g.fires) {
-      const key = "flame" + g.patterns.get(i);
-      const fraction = 1 - (end - now) / config.rules.blastMs;
-      const f = Math.min(
-        this.frames[key].length - 1,
-        Math.floor(fraction * this.frames[key].length),
-      );
-      this.draw(key, f, sx(i), sy(i), 70001);
+    // 00606f28 每段独立建图元。伤害格固定，图元从爆心移至目标再回收。
+    for (const [i, flames] of g.flames) {
+      if ((b.covers[i]?.attr ?? 0) & 0x1000) continue;
+      for (const fire of flames) {
+        const key = "flame" + fire.pattern;
+        const [vx, vy] =
+          fire.pattern === 1 ? [0, 0] : directions[(fire.pattern - 2) % 4];
+        const frame = Math.floor((now + config.rules.blastMs - fire.end) / 150);
+        this.draw(
+          key,
+          frame,
+          sx(fire.origin) + vx * fire.offset,
+          sy(fire.origin) + vy * fire.offset,
+          70001,
+        );
+      }
     }
     const field = g.field;
     if (field && now - g.boundaryAt <= config.rules.blastMs) {
@@ -228,8 +245,8 @@ export class View {
     }
     for (const a of [...g.enemies, p]) {
       if (a !== p && !a.hp) continue;
-      const x = Math.round(a.x),
-        y = Math.round(a.y),
+      const pos = anchor(a.x, a.y),
+        { x, y } = pos,
         isPlayer = a === p;
       if (
         x < this.left - 70 ||
@@ -241,9 +258,7 @@ export class View {
       // 顶层遮蔽只影响人物和影子，受伤特效与头标仍独立提交。
       const hidden = !!b.covers[g.index(a)];
       if (!hidden) {
-        this.under
-          .ellipse(x, y + 4, 17, 7)
-          .fill({ color: 0x062236, alpha: 0.32 });
+        this.draw("shadow", 0, x - 20, y - 25, 1);
         const base = "actor" + a.image;
         const special = !a.hp
           ? base + "die"
@@ -264,28 +279,29 @@ export class View {
             special,
             Math.floor((a.hp ? now : now - a.hitAt) / 100),
             x,
-            y + 4,
+            y,
             y + 20,
           );
-        else this.draw(name, f, x, y + 4, y + 20.5);
+        else this.draw(name, f, x, y, y + 20.5);
       }
       if (isPlayer && a.hp)
-        this.effect("playerArrow.eff", g.introMs + now, x + 10, y - 44, true);
-      if (a.hp && a.hit > now)
         this.effect(
-          config.rules.hitEffect,
-          now - a.hitAt,
-          a.x,
-          a.y + 4,
-          hidden,
+          "playerArrow.eff",
+          g.introMs + now,
+          pos.arrowX,
+          pos.arrowY,
+          true,
         );
+      if (a.hp && a.hit > now)
+        this.effect(config.rules.hitEffect, now - a.hitAt, x, y, hidden);
     }
     if (g.opening) {
+      const pos = anchor(p.x, p.y);
       this.effect(
         "flash2.eff",
         g.introMs,
-        p.x,
-        p.y + 4,
+        pos.x,
+        pos.y,
         !!b.covers[g.index(p)],
       );
       if (g.introMs <= READY_MS)
@@ -301,8 +317,8 @@ export class View {
       this.effect(
         v.name,
         now - v.start,
-        (v.actor?.x ?? sx(v.index) + 20) + v.dx,
-        (v.actor?.y ?? sy(v.index) + 20) + v.dy,
+        (v.actor ? v.actor.x - 8 : sx(v.index) + 20) + v.dx,
+        (v.actor ? v.actor.y - 21 : sy(v.index) + 20) + v.dy,
       );
     }
     for (const f of g.effects) tile(f.piece, now - f.start);

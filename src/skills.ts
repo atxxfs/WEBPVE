@@ -37,6 +37,7 @@ export interface Spawn {
 type Anim = string | 0;
 interface Ability {
   id: number;
+  tier: number;
   interval: number;
   initial: number;
   prepare: {
@@ -137,10 +138,13 @@ export class Spells {
       }
     return cells;
   }
+  isPreparing(a: Actor) {
+    return a.busy > this.game.now || this.preparing.some((c) => c.source === a);
+  }
   // FUN_005bbafa / 5bbeea / 5bc02e / 5bbb23，等优先级按表序，1/2 为玩家坐标。
   choose(e: Enemy) {
     const g = this.game;
-    if (!e.mind.battle || e.busy > g.now) return;
+    if (!e.mind.battle || this.isPreparing(e)) return;
     const s = e.data.skills.find(
       (t) =>
         g.battle.abilities[t.id] &&
@@ -148,7 +152,6 @@ export class Spells {
     );
     if (!s) return;
     const skill = g.battle.abilities[s.id];
-    e.ready.set(s.id, g.now + skill.interval);
     this.cast(
       e,
       skill,
@@ -159,6 +162,11 @@ export class Spells {
     const g = this.game,
       p = skill.prepare,
       due = g.now + p.PrepareTime;
+    // 005f842d 取施法者所在格，005f827b 对齐，定点技能仍保留独立目标。
+    const cell = g.index(source);
+    source.x = g.board.x(cell) * 40 + 20;
+    source.y = g.board.y(cell) * 40 + 20;
+    source.walk = 0;
     if (p.SoundRes) g.sound(p.SoundRes);
     const c = { source, skill, index, due };
     if (!p.PrepareTime) {
@@ -182,6 +190,18 @@ export class Spells {
   release(c: Cast) {
     const { source, skill, index } = c,
       t = skill.trap;
+    // 005f8139 在准备完成时写入按 Tier、施法者索引的时间，005f7cc5 读取。
+    const g = this.game;
+    if ("ready" in source) {
+      const e = source as Enemy;
+      for (const { id } of e.data.skills) {
+        if (g.battle.abilities[id]?.tier === skill.tier)
+          e.ready.set(
+            id,
+            Math.max(e.ready.get(id) ?? 0, g.now + skill.interval),
+          );
+      }
+    }
     if (t.AffectTime) {
       const effect = this.show(
         t.TrapEffect,

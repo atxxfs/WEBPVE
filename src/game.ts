@@ -1,6 +1,12 @@
 import { config as cfg } from "./config.ts";
 import { cues } from "./cues.ts";
-import { type Board, TILE, directions, type Piece } from "./map.ts";
+import {
+  type Board,
+  entranceIds,
+  TILE,
+  directions,
+  type Piece,
+} from "./map.ts";
 import { addEnmity, consider, route, wander, type Mind } from "./npc.ts";
 import { Spells, type Battle, type Spawn } from "./skills.ts";
 export type Actor = {
@@ -34,7 +40,34 @@ export type Enemy = Actor & {
   target: number;
 };
 type Bomb = { index: number; due: number; power: number };
-type Flame = { power: number; pattern: number; end: number };
+type Flame = {
+  power: number;
+  pattern: number;
+  end: number;
+  origin: number;
+  distance: number;
+  offset: number;
+};
+export const DESTRUCTION_MS = 500;
+// 005f6f5d / 005f70fa。沿射线按剩余距离的平方推进，返回时使用较小的系数。
+export function advanceFlame(
+  offset: number,
+  distance: number,
+  remaining: number,
+  dt: number,
+  direction: number,
+) {
+  const returning = remaining < 100;
+  const goal = returning ? 0 : distance;
+  const delta = goal - offset;
+  const travel =
+    (Math.abs(delta) + 320) ** 2 *
+    Math.fround(returning ? 0.000002 : 0.00001) *
+    dt;
+  // 原版 ftol 在非负的世界坐标上截断，然后按射线方向钳制到目标。
+  const raw = offset + Math.sign(delta) * Math.min(Math.abs(delta), travel);
+  return direction === 1 || direction === 2 ? Math.ceil(raw) : Math.floor(raw);
+}
 export const READY_MS = 2000,
   START_MS = 3000;
 export type Item = { slot: number; index: number };
@@ -43,6 +76,7 @@ export const STEP = 10;
 export class Game {
   board: Board;
   player: Actor;
+  showNames = false;
   enemies: Enemy[] = [];
   bombs = new Map<number, Bomb>();
   fires = new Map<number, number>();
@@ -221,6 +255,10 @@ export class Game {
   move(dir: number) {
     if (this.opening) return;
     const a = this.player;
+    if (this.spells.isPreparing(a)) {
+      a.walk = 0;
+      return;
+    }
     if (dir < 0) {
       a.walk = 0;
       return;
@@ -326,6 +364,7 @@ export class Game {
     if (
       this.opening ||
       this.status !== "playing" ||
+      this.player.busy > this.now ||
       this.bombs.size >= this.capacity ||
       this.bombs.has(i)
     )
@@ -373,10 +412,17 @@ export class Game {
     return true;
   }
   // 00606f28 / 005e5858 每条射线独立入格，不能用贴图方向去重。
-  flame(i: number, pattern: number, power: number) {
+  flame(i: number, pattern: number, power: number, origin = i) {
     const end = this.now + rules.blastMs;
     const list = this.flames.get(i) ?? [];
-    list.push({ pattern, power, end });
+    list.push({
+      pattern,
+      power,
+      end,
+      origin,
+      offset: 0,
+      distance: this.board.distance(origin, i) * TILE,
+    });
     this.flames.set(i, list);
     this.fires.set(i, end);
     this.patterns.set(i, this.mergePattern(list));
@@ -392,6 +438,14 @@ export class Game {
   }
   expire() {
     for (const [i, list] of this.flames) {
+      for (const flame of list)
+        flame.offset = advanceFlame(
+          flame.offset,
+          flame.distance,
+          flame.end - this.now + STEP,
+          STEP,
+          (flame.pattern - 2) % 4,
+        );
       if (list[0].end >= this.now) continue;
       const active = list.filter((f) => f.end >= this.now);
       if (active.length) {
@@ -444,6 +498,7 @@ export class Game {
           i = this.board.next(i, d);
           if (i < 0) break;
           const piece = this.board.cell(i)?.piece;
+          if (piece?.dying) break;
           if (piece && piece.life > 0) {
             broken.add(piece);
             break;
@@ -457,7 +512,12 @@ export class Game {
           }
         }
         ray.forEach((cell, j) =>
-          this.flame(cell, (j === ray.length - 1 ? 6 : 2) + d, bomb.power),
+          this.flame(
+            cell,
+            (j === ray.length - 1 ? 6 : 2) + d,
+            bomb.power,
+            bomb.index,
+          ),
         );
       }
     }
@@ -468,13 +528,33 @@ export class Game {
     for (const piece of broken)
       if (--piece.life === 0) {
         const index = piece.index;
+        piece.dying = true;
         this.effects.push({ index, start: this.now, piece });
-        if (this.random() < rules.dropChance)
-          this.items.push({
-            index,
-            slot: Math.floor(this.random() * this.bag.length),
-          });
       }
+  }
+  // 005ef2cf / 005eee71 状态 2 完成后才解除占格并交付掉落。
+  updateDestruction() {
+    this.effects = this.effects.filter(({ piece, start, index }) => {
+      if (this.now - start < DESTRUCTION_MS) return true;
+      piece.dying = false;
+      if (this.random() < rules.dropChance)
+        this.items.push({
+          index,
+          slot: Math.floor(this.random() * this.bag.length),
+        });
+      return false;
+    });
+  }
+  enterCover(actor: Actor, from: number) {
+    const i = this.index(actor);
+    const piece = this.board.covers[i]?.piece;
+    // 0060d431 分发事件 4，006142c5 重置特效并进入状态 5。
+    if (
+      piece &&
+      entranceIds.has(piece.info.id) &&
+      this.board.covers[from]?.piece !== piece
+    )
+      piece.enteredAt = this.now;
   }
   damage(a: Actor, n: number) {
     if (
@@ -522,7 +602,7 @@ export class Game {
         (e.data.Harm > 1 ? e.data.Harm : rules.contact) +
           (e.touchUntil > this.now ? e.touchBonus : 0),
       );
-    if (e.stop > this.now || e.busy > this.now) {
+    if (e.stop > this.now || this.spells.isPreparing(e)) {
       e.walk = 0;
       return;
     }
@@ -602,9 +682,11 @@ export class Game {
       return;
     }
     this.now += STEP;
+    this.updateDestruction();
+    const previous = this.index(this.player);
     this.move(dir);
+    this.enterCover(this.player, previous);
     this.expire();
-    this.effects = this.effects.filter((f) => this.now - f.start < 900);
     this.detonate();
     const at = this.index(this.player);
     this.items = this.items.filter((item) => {
@@ -614,7 +696,11 @@ export class Game {
       return false;
     });
     for (const e of this.enemies) {
-      if (e.hp > 0) this.updateEnemy(e);
+      if (e.hp > 0) {
+        const previous = this.index(e);
+        this.updateEnemy(e);
+        this.enterCover(e, previous);
+      }
     }
     this.spells.update();
     if (!this.player.hp) this.status = "lost";

@@ -1,5 +1,6 @@
 import { config } from "./config.ts";
 import type { Game } from "./game.ts";
+import { anchor, nicknameWidth } from "./placement.ts";
 import type { View } from "./view.ts";
 
 // uiGame.py pvePlayerList / pveTime / statusBar / pveFuncDlg 的客户区坐标。
@@ -79,15 +80,32 @@ export function createHud(view: View, use: (slot: number) => void) {
   return (g: Game) => {
     const { player: p, now } = g;
     c.clearRect(0, 0, 800, 600);
+    // 005d301d，同队绿色，探险关中的敌对 NPC 黄色，黑色投影偏移一像素。
+    if (g.showNames)
+      for (const e of g.enemies) {
+        if (!e.hp) continue;
+        const pos = anchor(e.x - view.left, e.y - view.top);
+        if (
+          pos.plateX < -83 ||
+          pos.plateX >= 800 ||
+          pos.plateY < -25 ||
+          pos.plateY >= 600
+        )
+          continue;
+        image("nameplate", pos.plateX, pos.plateY);
+        const text = e.data.NickName,
+          x = pos.labelX - nicknameWidth(text);
+        c.fillStyle = "#000000";
+        c.fillText(text, x + 1, pos.labelY + 1);
+        c.fillStyle = "#ffff00";
+        c.fillText(text, x, pos.labelY);
+      }
     // FUN_005ac606，005abe96 收到伤害后保持 900 ms。
     for (const a of [p, ...g.enemies]) {
       if ((a === p || a.hp) && now - a.hitAt < 900) {
+        const pos = anchor(a.x - view.left, a.y - view.top);
         c.fillStyle = "#ff0000";
-        c.fillText(
-          "HP-" + a.lost,
-          Math.floor(a.x - view.left) - 5,
-          Math.floor(a.y - view.top) - 60,
-        );
+        c.fillText("HP-" + a.lost, pos.hpX, pos.hpY);
       }
     }
     c.globalAlpha = 0.8;

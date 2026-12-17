@@ -5,7 +5,7 @@ import { PNG } from "pngjs";
 
 import { config } from "../src/config.ts";
 import { readEffect } from "../src/effect.ts";
-import { Board, readMap, readProperties } from "../src/map.ts";
+import { Board, entranceIds, readMap, readProperties } from "../src/map.ts";
 import { loadBattle } from "./battle.mjs";
 import { imageLibrary } from "./images.mjs";
 import { packSounds } from "./sounds.mjs";
@@ -50,6 +50,10 @@ for (const id of new Set(board.pieces.map((p) => p.info.id))) {
   add("tile" + id, files(folder, base + "_stand"));
   const die = files(folder, base + "_die");
   if (die.length) add("die" + id, die);
+  if (entranceIds.has(id)) {
+    const trigger = files(folder, base + "_trigger");
+    if (trigger.length) add("trigger" + id, trigger);
+  }
 }
 
 function ini(file) {
@@ -106,7 +110,7 @@ function actor(id) {
         body.paths.map((n) => ({
           ...n,
           dx: n.dx - 50,
-          dy: n.dy - 76,
+          dy: n.dy - 84,
         })),
       );
       continue;
@@ -144,7 +148,7 @@ function actor(id) {
         path.map((n) => ({
           ...n,
           dx: n.dx - 50,
-          dy: n.dy - 76,
+          dy: n.dy - 84,
         })),
       );
   }
@@ -154,6 +158,8 @@ for (const id of new Set([
   ...battle.actors.map((n) => n.ImageID),
 ]))
   actor(id);
+add("shadow", files("misc", "misc131_stand"));
+add("nameplate", files("misc", "misc171_stand"));
 const effects = {};
 const names = new Set([
   "ready.eff",
@@ -161,6 +167,7 @@ const names = new Set([
   "baozha.eff",
   "baohuzhao.eff",
   "default_MapElement.eff",
+  "Entrance_Enter.eff",
   "flash2.eff",
 ]);
 for (const skill of Object.values(battle.abilities)) {

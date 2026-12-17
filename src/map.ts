@@ -5,6 +5,11 @@ export const directions = [
   [-1, 0],
   [0, 1],
 ] as const; // 右、上、左、下
+// 005f532d 按 007a3848 的类注册表创建 CMEEntrance，其他遮挡物不接收这个动画。
+export const entranceIds = new Set([
+  3005, 15010, 12008, 12009, 12011, 12012, 14106, 11014, 10014, 16114, 16112,
+  16104, 9013, 8010, 6003, 5010, 1008, 1010,
+]);
 export interface ElementInfo {
   id: number;
   w: number;
@@ -19,6 +24,8 @@ export interface Piece {
   info: ElementInfo;
   life: number;
   layer: number;
+  dying?: boolean;
+  enteredAt?: number;
 }
 export interface Cell {
   piece: Piece;
@@ -180,7 +187,7 @@ export class Board {
   }
   cell(i: number) {
     const c = this.cells[i];
-    return c?.piece.life === 0 ? undefined : c;
+    return c?.piece.life === 0 && !c.piece.dying ? undefined : c;
   }
   pass(i: number, d: number, fire = false) {
     if (i < 0 || i >= this.map.size) return false;
