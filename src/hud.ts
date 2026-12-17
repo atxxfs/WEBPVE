@@ -77,7 +77,7 @@ export function createHud(view: View, use: (slot: number) => void) {
     c.clearRect(0, 0, 800, 600);
     // FUN_005ac606，005abe96 收到伤害后保持 900 ms。
     for (const a of [p, ...g.enemies]) {
-      if (now - a.hitAt < 900) {
+      if ((a === p || a.hp) && now - a.hitAt < 900) {
         c.fillStyle = "#ff0000";
         c.fillText(
           "HP-" + a.lost,
@@ -162,7 +162,7 @@ export function createHud(view: View, use: (slot: number) => void) {
         546,
         left / g.battle.abilities[id].interval,
       );
-      button.disabled = !g.bag[i] || left > 0 || p.busy > now;
+      button.disabled = g.opening || !g.bag[i] || left > 0 || p.busy > now;
     });
     image("dlg_pveFunc", 620, 538);
     buttons.forEach(([, key, x, y], i) => image(key, x, y, states[i]));

@@ -1,10 +1,12 @@
 import "./style.css";
+import { GameAudio } from "./audio.ts";
 import { config } from "./config.ts";
+import { cues } from "./cues.ts";
 import { Game, STEP } from "./game.ts";
 import { createHud } from "./hud.ts";
 import { Directions } from "./input.ts";
 import { Board, readMap, readProperties } from "./map.ts";
-import { View, WIDTH, HEIGHT, file, url } from "./view.ts";
+import { View, WIDTH, HEIGHT, file } from "./view.ts";
 
 function el<T extends HTMLElement = HTMLElement>(id: string) {
   return document.getElementById(id) as T;
@@ -21,20 +23,31 @@ async function start() {
   ]);
   const map = readMap(raw),
     types = readProperties(properties);
+  const sound = new GameAudio();
+  await sound.load(view.sounds);
   const create = () => {
     const game = new Game(new Board(map, types), battle);
+    game.sound = (name) => sound.play(name);
     game.effectTimings = view.fx;
     return game;
   };
   let game = create();
   const pressed = new Directions();
-  const sound = new Audio();
-  sound.preload = "none";
-  sound.src = url("bomb.wav");
-  sound.volume = 0.25;
-  let muted = false,
-    paused = false,
+  let paused = false,
     started = false;
+  function launch() {
+    if (started) return;
+    started = true;
+    el("enter").hidden = true;
+    pressed.clear();
+    sound.start();
+    last = performance.now();
+    acc = 0;
+  }
+  el("enter").onclick = () => {
+    el("enter").blur();
+    launch();
+  };
   const fit = () => {
     el("game").style.transform =
       "translate(-50%, -50%) scale(" +
@@ -45,7 +58,6 @@ async function start() {
   window.addEventListener("resize", fit);
   const hud = createHud(view, (k) => {
     if (!paused && !ended()) {
-      started = true;
       game.use(k);
     }
   });
@@ -82,9 +94,13 @@ async function start() {
       game = create();
       started = false;
       paused = false;
+      launch();
       paint();
       hud(game);
-    } else paused = !paused;
+    } else {
+      paused = !paused;
+      sound.pause(paused);
+    }
     panel = "pause";
     overlay();
   }
@@ -95,13 +111,20 @@ async function start() {
   for (const id of ["storage", "leave"])
     el(id).onclick = () => {
       el(id).blur();
+      if (id === "leave") {
+        sound.stop();
+        sound.play(cues.leave);
+      } else {
+        sound.play(cues.inventory);
+      }
       panel = id === "storage" ? "inventory" : "leave";
       paused = true;
       overlay();
     };
   window.addEventListener("blur", () => {
     pressed.clear();
-    if (started && game.status === "playing") {
+    if (started && !paused && game.status === "playing") {
+      sound.pause(true);
       paused = true;
       overlay();
     }
@@ -124,15 +147,18 @@ async function start() {
     e.preventDefault();
     if (e.repeat) return;
     if (key === "KeyM") {
-      muted = !muted;
+      sound.toggle();
+      return;
+    }
+    if (!started) {
+      launch();
       return;
     }
     if (key === "KeyP" || key === "Escape" || key === "Enter") {
       if (key !== "Enter" || paused || game.status !== "playing") toggle();
       return;
     }
-    if (paused || game.status !== "playing") return;
-    started = true;
+    if (paused || game.opening || game.status !== "playing") return;
     pressed.down(key);
     if (key === "Space") game.place();
     if (n) game.use(Number(n[1]) - 1);
@@ -143,20 +169,20 @@ async function start() {
   function frame(t: number) {
     const dt = Math.max(0, Math.min(250, t - last));
     last = t;
-    if (started && !paused && game.status === "playing") {
-      const before = game.blasts;
+    if (started && !paused && !ended()) {
+      const wasOpening = game.opening;
       acc += dt;
       while (acc >= STEP) {
         game.tick(pressed.read());
         acc -= STEP;
       }
-      if (before !== game.blasts && !muted) {
-        sound.currentTime = 0;
-        void sound.play().catch(() => {});
-      }
+      if (wasOpening && !game.opening) pressed.clear();
       paint();
 
-      if (ended()) overlay();
+      if (ended()) {
+        sound.finish(game.status === "won");
+        overlay();
+      }
     }
     hud(game);
     el("notice").hidden = game.now >= game.until;

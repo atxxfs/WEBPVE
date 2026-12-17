@@ -8,8 +8,9 @@ import {
 } from "pixi.js";
 
 import { config } from "./config.ts";
+import type { SoundBank } from "./cues.ts";
 import { readEffect } from "./effect.ts";
-import { type Game } from "./game.ts";
+import { type Game, READY_MS } from "./game.ts";
 import { TILE, type Piece } from "./map.ts";
 import type { Battle } from "./skills.ts";
 
@@ -26,6 +27,7 @@ type Frame = { tex: Texture; dx: number; dy: number };
 type Frames = Record<string, Frame[]>;
 type Effect = ReturnType<typeof readEffect>;
 export class View {
+  sounds!: SoundBank;
   app = new Application();
   world = new Container();
   under = new Graphics();
@@ -56,6 +58,7 @@ export class View {
       manifest.effects as Record<string, string>,
     ))
       this.fx[name] = readEffect(text);
+    this.sounds = manifest.sounds;
     const source = Texture.from(this.image).source;
     source.scaleMode = "nearest";
     for (const name in manifest.frames) {
@@ -103,7 +106,7 @@ export class View {
     s.position.set(Math.round(x + f.dx), Math.round(y + f.dy));
     return s;
   }
-  effect(name: string, age: number, x: number, y: number) {
+  effect(name: string, age: number, x: number, y: number, screen = false) {
     const fx = this.fx[name];
     if (!fx || !fx.duration) return;
     const ms = fx.loop ? age % fx.duration : age;
@@ -115,7 +118,11 @@ export class View {
         (t.first + Math.floor((ms - t.start) / t.interval)) %
         this.frames[t.name].length;
       const f = this.frames[t.name][index];
-      const z = t.layer > 0 ? y - 1 : y + 24 - t.layer;
+      const z = screen
+        ? 90000 - t.layer
+        : t.layer > 0
+          ? y - 1
+          : y + 24 - t.layer;
       const s = this.draw(
         t.name,
         index,
@@ -192,33 +199,35 @@ export class View {
         sy(index) - 10,
         sy(index) + 28,
       );
-    for (const { index } of g.bombs.values()) {
+    for (const { index, due } of g.bombs.values()) {
       const x = sx(index),
         y = sy(index);
-      this.draw("bomb1", Math.floor(now / 125), x - 2, y - 15, y + 29);
+      this.draw(
+        "bomb1",
+        Math.floor((now + config.fuseMs - due) / config.rules.bombFrameMs),
+        x - 2,
+        y - 15,
+        y + 29,
+      );
     }
     for (const [i, end] of g.fires) {
       const key = "flame" + g.patterns.get(i);
       const fraction = 1 - (end - now) / config.rules.blastMs;
-      const f = Math.floor(fraction * this.frames[key].length);
-      if (key === "flame10")
-        this.draw(
-          "flame1",
-          Math.floor(fraction * this.frames.flame1.length),
-          sx(i),
-          sy(i),
-          70000,
-        );
+      const f = Math.min(
+        this.frames[key].length - 1,
+        Math.floor(fraction * this.frames[key].length),
+      );
       this.draw(key, f, sx(i), sy(i), 70001);
     }
+    const field = g.field;
+    if (field && now - g.boundaryAt <= config.rules.blastMs) {
+      const frame = Math.floor((now - g.boundaryAt) / 150);
+      for (let y = field.oy; y < field.oy + field.h; y++)
+        for (let x = field.ox; x < field.ox + field.w; x++)
+          this.draw("flame255", frame, x * TILE, y * TILE, 60000);
+    }
     for (const a of [...g.enemies, p]) {
-      if (
-        !a.hp &&
-        a !== p &&
-        now - a.hitAt >=
-          (this.frames["actor" + a.image + "die"]?.length ?? 0) * 100
-      )
-        continue;
+      if (a !== p && !a.hp) continue;
       const x = Math.round(a.x),
         y = Math.round(a.y),
         isPlayer = a === p;
@@ -241,10 +250,12 @@ export class View {
       const name = base + (a.walk ? "walk" : "stand");
       const len = this.frames[name].length;
       const n = len / 4;
-      const f =
-        !a.walk && len % 4 !== 0
-          ? Math.floor(now / 100)
-          : a.dir * n + (Math.floor((a.walk * n) / 300) % n);
+      const frame = a.walk
+        ? Math.floor(a.walk / config.rules.walkFrameMs)
+        : Math.floor(
+            (now + (isPlayer ? g.introMs : 0)) / config.rules.idleFrameMs,
+          );
+      const f = !a.walk && len % 4 !== 0 ? frame : a.dir * n + (frame % n);
       if (this.frames[special])
         this.draw(
           special,
@@ -254,9 +265,20 @@ export class View {
           y + 20,
         );
       else this.draw(name, f, x, y + 4, y + 20.5);
+      if (a.hp && a.hit > now)
+        this.effect(config.rules.hitEffect, now - a.hitAt, a.x, a.y + 4);
     }
-    if (p.hit > now)
-      this.effect(config.rules.hitEffect, now - p.hitAt, p.x, p.y + 4);
+    if (g.opening) {
+      this.effect("flash2.eff", g.introMs, p.x, p.y + 4);
+      if (g.introMs <= READY_MS)
+        this.effect(
+          "ready.eff",
+          g.introMs,
+          this.left + 320,
+          this.top + 280,
+          true,
+        );
+    }
     for (const v of g.spells.visuals) {
       this.effect(
         v.name,

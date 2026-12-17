@@ -1,8 +1,13 @@
 import { config as cfg } from "./config.ts";
+import { cues } from "./cues.ts";
 import { type Board, TILE, directions, type Piece } from "./map.ts";
 import { addEnmity, consider, route, wander, type Mind } from "./npc.ts";
 import { Spells, type Battle, type Spawn } from "./skills.ts";
 export type Actor = {
+  defenseUntil: number;
+  defenseBonus: number;
+  touchUntil: number;
+  touchBonus: number;
   busy: number;
   stop: number;
   reverse: number;
@@ -28,7 +33,10 @@ export type Enemy = Actor & {
   thinkAt: number;
   target: number;
 };
-type Bomb = { index: number; due: number };
+type Bomb = { index: number; due: number; power: number };
+type Flame = { power: number; pattern: number; end: number };
+export const READY_MS = 2000,
+  START_MS = 3000;
 export type Item = { slot: number; index: number };
 const { rules } = cfg;
 export const STEP = 10;
@@ -38,6 +46,13 @@ export class Game {
   enemies: Enemy[] = [];
   bombs = new Map<number, Bomb>();
   fires = new Map<number, number>();
+  flames = new Map<number, Flame[]>();
+  boundaryAt = -Infinity;
+  introMs = 0;
+  get opening() {
+    return this.introMs <= START_MS;
+  }
+  sound: (name: string) => void = () => {};
   patterns = new Map<number, number>();
   effects: { index: number; start: number; piece: Piece }[] = [];
   battle: Battle;
@@ -92,6 +107,11 @@ export class Game {
     if (spawn === undefined) throw Error("未找到配置的出生点");
     this.player = this.actor(spawn, cfg.player.image, cfg.player.hp);
     this.battle = battle;
+  }
+  // 005c87b0 在计时严格超过 3000 后才调度操作和 NPC 检查。
+  begin() {
+    if (!this.opening) return;
+    this.introMs = START_MS + STEP;
     this.advance();
   }
   // 005e80b9 / 005e818f 按出生坐标选出尚未生成的 NPC，005fcfd3 将行列换算为像素中心。
@@ -99,6 +119,7 @@ export class Game {
   advance() {
     const board = this.board,
       battle = this.battle;
+    this.boundaryAt = -Infinity;
     while (++this.fieldIndex < battle.fields.length) {
       const f = this.field;
       for (const data of battle.actors) {
@@ -166,6 +187,10 @@ export class Game {
       hit: 0,
       hitAt: -Infinity,
       lost: 0,
+      defenseUntil: 0,
+      defenseBonus: 0,
+      touchUntil: 0,
+      touchBonus: 0,
       busy: 0,
       stop: 0,
       reverse: 0,
@@ -195,6 +220,7 @@ export class Game {
     );
   }
   move(dir: number) {
+    if (this.opening) return;
     const a = this.player;
     if (dir < 0) {
       a.walk = 0;
@@ -205,32 +231,97 @@ export class Game {
     const [dx, dy] = directions[dir],
       axis = dx ? "x" : "y",
       sign = dx || dy;
-    // 换向只更新当前轴，保留另一轴的亚像素位置。只检查即将进入的格，允许走出自己的糖泡。
     const step = Math.min(10, (this.speed(a, cfg.player.speed) * STEP) / 1000);
-    const forward = ((a[axis] % TILE) - TILE / 2) * sign;
-    const i = this.index(a),
-      next = this.board.next(i, dir);
-    // FUN_005b7c16，未进入当前战区时可在区外行走，进入后不得越界。
-    const open =
-      this.clear(next, dir) &&
-      (!this.field || !this.inField(i) || this.inField(next));
-    const distance = open ? step : Math.min(step, Math.max(0, -forward));
-    a[axis] += sign * distance;
-    a.walk = distance ? a.walk + STEP : 0;
+    const cross = dx ? "y" : "x",
+      i = this.index(a),
+      b = this.board;
+    const allowed = (j: number, d: number) =>
+      j >= 0 &&
+      (j === i || this.clear(j, d)) &&
+      (!this.field || !this.inField(i) || this.inField(j));
+    const next = b.next(i, dir);
+    const forward = ((a[axis] % TILE) - 20) * sign;
+    // 005b7d1b 的前沿两个角在中心两侧各 19 像素。留在原格时允许从糖泡上走出。
+    const fits = (x: number, y: number, d: number) => {
+      const [vx, vy] = directions[d];
+      for (const k of [-19, 19]) {
+        const cell = b.at(
+          Math.floor((x + vx * 19 + vy * k) / TILE),
+          Math.floor((y + vy * 19 + vx * k) / TILE),
+        );
+        if (!allowed(cell, d)) return false;
+      }
+      return true;
+    };
+    if (!step || !b.pass(i, dir + 128)) {
+      a.walk = 0;
+      return;
+    }
+    if (fits(a.x + dx * step, a.y + dy * step, dir)) {
+      a[axis] += sign * step;
+      a.walk += STEP;
+      return;
+    }
+    if (forward < 0) {
+      a[axis] += sign * Math.min(-forward, step);
+      a.walk += STEP;
+      return;
+    }
+    if (this.field && this.inField(i) && !this.inField(next)) {
+      if (this.now - this.boundaryAt > rules.blastMs)
+        this.boundaryAt = this.now;
+      a.walk = 0;
+      return;
+    }
+    // 005cfc10，正前方空而侧角受阻时向本格中心修正。正前方堵塞时检查相邻通道的两格。
+    const offset = (a[cross] % TILE) - 20;
+    let correction = -offset;
+    if (!allowed(next, dir)) {
+      if (Math.abs(offset) < 20 - rules.edgeTolerance) {
+        a.walk = 0;
+        return;
+      }
+      const side = dx ? (offset < 0 ? 1 : 3) : offset < 0 ? 2 : 0;
+      const adjacent = b.next(i, side);
+      if (!allowed(adjacent, side) || !allowed(b.next(adjacent, dir), dir)) {
+        a.walk = 0;
+        return;
+      }
+      correction = Math.sign(offset) * TILE - offset;
+    }
+    const shift = Math.sign(correction) * Math.min(step, Math.abs(correction));
+    if (!shift) {
+      a.walk = 0;
+      return;
+    }
+    const side = dx ? (shift < 0 ? 1 : 3) : shift < 0 ? 2 : 0;
+    if (!fits(a.x + (dx ? 0 : shift), a.y + (dx ? shift : 0), side)) {
+      a.walk = 0;
+      return;
+    }
+    a[cross] += shift;
+    a.walk += STEP;
   }
   place() {
     const i = this.index(this.player);
     if (
+      this.opening ||
       this.status !== "playing" ||
       this.bombs.size >= this.capacity ||
       this.bombs.has(i)
     )
       return false;
-    this.bombs.set(i, { index: i, due: this.now + cfg.fuseMs });
+    this.bombs.set(i, {
+      index: i,
+      due: this.now + cfg.fuseMs,
+      power: this.damagePower,
+    });
+    this.sound(cues.place);
     return true;
   }
   use(k: number) {
     if (
+      this.opening ||
       this.status !== "playing" ||
       !this.bag[k] ||
       this.cooldown[k] > this.now
@@ -255,26 +346,71 @@ export class Game {
     this.message(cfg.slots[k].tip);
     return true;
   }
-  flame(i: number, pattern: number) {
-    const prev = this.patterns.get(i);
-    // 中心与交叉点优先于直线段。同轴重叠时保留连续段。
-    if (prev !== undefined) {
-      if (prev === 10 || (prev === 1 && pattern !== 10)) pattern = prev;
-      else if (pattern !== 10)
-        pattern = prev % 2 !== pattern % 2 ? 1 : Math.min(prev, pattern);
+  // 00606f28 / 005e5858 每条射线独立入格，不能用贴图方向去重。
+  flame(i: number, pattern: number, power: number) {
+    const end = this.now + rules.blastMs;
+    const list = this.flames.get(i) ?? [];
+    list.push({ pattern, power, end });
+    this.flames.set(i, list);
+    this.fires.set(i, end);
+    this.patterns.set(i, this.mergePattern(list));
+  }
+  mergePattern(list: Flame[]) {
+    let pattern = list[0].pattern;
+    for (const f of list) {
+      if (f.pattern === 1 || pattern === 1 || pattern % 2 !== f.pattern % 2)
+        pattern = 1;
+      else pattern = Math.min(pattern, f.pattern);
     }
-    this.patterns.set(i, pattern);
-    this.fires.set(i, this.now + rules.blastMs);
+    return pattern;
+  }
+  expire() {
+    for (const [i, list] of this.flames) {
+      if (list[0].end >= this.now) continue;
+      const active = list.filter((f) => f.end >= this.now);
+      if (active.length) {
+        this.flames.set(i, active);
+        this.patterns.set(i, this.mergePattern(active));
+      } else {
+        this.flames.delete(i);
+        this.fires.delete(i);
+        this.patterns.delete(i);
+      }
+    }
+  }
+  // 00607899 / 00607ddc 五点至少四点被覆盖，00607a23 只累加中心所在格，按 ushort 截取。
+  blastDamage(a: Actor) {
+    const list = this.flames.get(this.index(a));
+    if (!list) return 0;
+    let hits = 1;
+    for (const dx of [-3, 3])
+      for (const dy of [-3, 3]) {
+        const i = this.board.at(
+          Math.floor((a.x + dx) / TILE),
+          Math.floor((a.y + dy) / TILE),
+        );
+        if (this.flames.has(i)) hits++;
+      }
+    if (hits < 4) return 0;
+    const amount = list.reduce((sum, f) => sum + f.power, 0) & 0xffff;
+    const defense =
+      "data" in a
+        ? (a as Enemy).data.Defense +
+          (a.defenseUntil > this.now ? a.defenseBonus : 0)
+        : 0;
+    return Math.max(0, amount - defense);
   }
   detonate() {
-    const queue = [...this.bombs.values()].filter(
-      (b) => b.due <= this.now || this.fires.has(b.index),
-    );
+    const queue = [...this.bombs.values()].filter((b) => b.due <= this.now);
+    if (!queue.length) return;
     const broken = new Set<Piece>();
+    const seen = new Set<number>();
+    // 所有连锁射线按同一份占格计算，直到整批完成才移除糖泡。
     for (const bomb of queue) {
-      if (!this.bombs.delete(bomb.index)) continue;
+      if (seen.has(bomb.index)) continue;
+      seen.add(bomb.index);
       this.blasts++;
-      this.flame(bomb.index, 10);
+      this.flame(bomb.index, 1, bomb.power);
       for (let d = 0; d < 4; d++) {
         const ray: number[] = [];
         let i = bomb.index;
@@ -295,10 +431,14 @@ export class Game {
           }
         }
         ray.forEach((cell, j) =>
-          this.flame(cell, (j === ray.length - 1 ? 6 : 2) + d),
+          this.flame(cell, (j === ray.length - 1 ? 6 : 2) + d, bomb.power),
         );
       }
     }
+    for (const i of seen) this.bombs.delete(i);
+    this.sound(cues.explode);
+    for (const a of [this.player, ...this.enemies])
+      if (a.hp && a.hit <= this.now) this.damage(a, this.blastDamage(a));
     for (const piece of broken)
       if (--piece.life === 0) {
         const index = piece.index;
@@ -321,7 +461,10 @@ export class Game {
     a.lost = Math.min(a.hp, n);
     a.hitAt = this.now;
     a.hp -= a.lost;
-    a.hit = this.now + rules.invincibleMs;
+    a.hit =
+      this.now +
+      (a === this.player ? rules.invincibleMs : rules.npcInvincibleMs);
+    if (!a.hp) this.sound(a === this.player ? cues.playerDeath : cues.npcDeath);
     if (a !== this.player) addEnmity((a as Enemy).mind, n);
   }
   updateEnemy(e: Enemy) {
@@ -348,7 +491,11 @@ export class Game {
     if (!m.battle) m.enmity = 0;
     this.spells.choose(e);
     if (e.data.Harm && Math.hypot(e.x - p.x, e.y - p.y) < 28)
-      this.damage(p, rules.contact);
+      this.damage(
+        p,
+        (e.data.Harm > 1 ? e.data.Harm : rules.contact) +
+          (e.touchUntil > this.now ? e.touchBonus : 0),
+      );
     if (e.stop > this.now || e.busy > this.now) {
       e.walk = 0;
       return;
@@ -393,13 +540,14 @@ export class Game {
   }
   tick(dir = -1) {
     if (this.status !== "playing") return;
+    if (this.opening) {
+      if (this.introMs + STEP > START_MS) this.begin();
+      else this.introMs += STEP;
+      return;
+    }
     this.now += STEP;
     this.move(dir);
-    for (const [i, end] of this.fires)
-      if (this.now >= end) {
-        this.fires.delete(i);
-        this.patterns.delete(i);
-      }
+    this.expire();
     this.effects = this.effects.filter((f) => this.now - f.start < 900);
     this.detonate();
     const at = this.index(this.player);
@@ -409,10 +557,7 @@ export class Game {
       this.message(cfg.slots[item.slot].name + " +1");
       return false;
     });
-    if (this.fires.has(at)) this.damage(this.player, rules.damage);
     for (const e of this.enemies) {
-      if (this.fires.has(this.index(e)))
-        this.damage(e, this.damagePower - e.data.Defense);
       if (e.hp > 0) this.updateEnemy(e);
     }
     this.spells.update();

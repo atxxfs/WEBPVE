@@ -123,6 +123,8 @@ export class Board {
     types: Map<number, ElementInfo>,
   ) {
     this.map = map;
+    // pve20 等地图只存正锚点，延伸格为 0。带负标记的地图继续严格校验。
+    const anchorOnly = !map.layers[1].some((id) => id < 0);
     for (const layer of [2, 1, 0]) {
       const ids = map.layers[layer];
       ids.forEach((id, index) => {
@@ -135,7 +137,12 @@ export class Board {
         for (let y = 0; y < info.h; y++)
           for (let x = 0; x < info.w; x++) {
             const at = index + y * map.width + x;
-            if (this.x(index) + x >= map.width || Math.abs(ids[at]) !== id)
+            if (
+              this.x(index) + x >= map.width ||
+              at >= map.size ||
+              this.cells[at] ||
+              (Math.abs(ids[at]) !== id && !(anchorOnly && ids[at] === 0))
+            )
               throw Error("物体占格不一致 " + id + " @ " + at);
             this.cells[at] = { piece, attr: info.attrs[y * info.w + x] };
           }

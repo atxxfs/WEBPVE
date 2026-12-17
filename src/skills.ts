@@ -40,6 +40,7 @@ interface Ability {
   interval: number;
   initial: number;
   prepare: {
+    SoundRes: Anim;
     PrepareAnim: Anim;
     PrepareTime: number;
     OffsetX: number;
@@ -54,6 +55,8 @@ interface Ability {
     OffsetY?: number;
   };
   trigger: {
+    AffectSoundRes: Anim;
+    SceneSoundRes: Anim;
     AffectAnim: Anim;
     AffectAnimOffsetX: number;
     AffectAnimOffsetY: number;
@@ -154,6 +157,7 @@ export class Spells {
     const g = this.game,
       p = skill.prepare,
       due = g.now + p.PrepareTime;
+    if (p.SoundRes) g.sound(p.SoundRes);
     const c = { source, skill, index, due };
     if (!p.PrepareTime) {
       this.release(c);
@@ -191,6 +195,7 @@ export class Spells {
   fire(c: Cast, anchor: Actor) {
     const { index, skill } = c,
       t = skill.trigger;
+    if (t.SceneSoundRes) this.game.sound(t.SceneSoundRes);
     this.show(
       t.FireAnim,
       index,
@@ -217,7 +222,15 @@ export class Spells {
       return;
     }
     const b = g.board;
-    for (const a of c.source === g.player ? g.enemies : [g.player]) {
+    const targets =
+      t.PropAffectObject === 3
+        ? c.source === g.player
+          ? [g.player]
+          : g.enemies
+        : c.source === g.player
+          ? g.enemies
+          : [g.player];
+    for (const a of targets) {
       const i = g.index(a);
       if (
         a.hp &&
@@ -235,6 +248,7 @@ export class Spells {
       m = skill.modifiers,
       end = g.now + t.AffectTime;
     if (a === g.player && t.PropAffectObject && g.shield > g.now) return;
+    if (t.AffectSoundRes) g.sound(t.AffectSoundRes);
     this.show(
       t.AffectAnim,
       g.index(a),
@@ -256,6 +270,14 @@ export class Spells {
           remaining: t.AffectCount - 1,
         });
       }
+    }
+    if (m.Defence) {
+      a.defenseBonus = m.Defence;
+      a.defenseUntil = end;
+    }
+    if (m.TouchHarmValue) {
+      a.touchBonus = m.TouchHarmValue;
+      a.touchUntil = end;
     }
     if (m.CanUseMoveKey === 0) a.stop = end;
     if (m.IsReversalControl) a.reverse = end;

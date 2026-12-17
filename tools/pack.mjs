@@ -13,6 +13,7 @@ import { config } from "../src/config.ts";
 import { readEffect } from "../src/effect.ts";
 import { Board, readMap, readProperties } from "../src/map.ts";
 import { loadBattle } from "./battle.mjs";
+import { packSounds } from "./sounds.mjs";
 
 const root = resolve("../.."),
   out = resolve(
@@ -32,8 +33,9 @@ const board = new Board(
   map,
   readProperties(copy("object/mapElem/mapElem.prop")),
 );
-copy("sound/bomb.wav");
+
 const battle = loadBattle(config.map, config.slots);
+const sounds = packSounds(root, out, config.map, battle);
 const obj = resolve(root, "object");
 const folders = new Map(),
   images = new Map(),
@@ -166,6 +168,7 @@ function actor(id) {
     }
     add("actor" + id + action, result);
   }
+  if (id !== config.player.image) return;
   for (const action of ["die", "win"]) {
     let path = files("cloth", "cloth" + recipe[action]?.cloth + "_" + action);
     if (!path.length)
@@ -188,6 +191,7 @@ for (const id of new Set([
   actor(id);
 const effects = {};
 const names = new Set([
+  "ready.eff",
   "baozha.eff",
   "baohuzhao.eff",
   "default_MapElement.eff",
@@ -241,6 +245,7 @@ for (const { icon } of config.slots)
 add("itemNum", dimg("number/itemNum.img"));
 for (let i = 1; i <= 10; i++)
   add("flame" + i, files("flame", "flame" + i + "_stand").map(read));
+add("flame255", files("flame", "flame255_stand").map(read));
 add("bomb1", files("bomb", "bomb1_stand").map(read));
 add("trap", files("item", "item20009_stand").map(read));
 for (const name of [
@@ -308,7 +313,7 @@ const pixels = PNG.sync.write(atlas);
 writeFileSync(resolve(out, "atlas.png"), pixels);
 writeFileSync(
   resolve(out, "frames.json"),
-  JSON.stringify({ map: config.map, frames, effects, battle }),
+  JSON.stringify({ map: config.map, frames, effects, battle, sounds }),
 );
 console.log(
   config.map,
