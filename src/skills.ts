@@ -104,7 +104,7 @@ export class Spells {
   game: Game;
   visuals: Visual[] = [];
   preparing: Cast[] = [];
-  delayed: Cast[] = [];
+  delayed: (Cast & { targets: Actor[] })[] = [];
   traps: Trap[] = [];
   pulses: Pulse[] = [];
   constructor(game: Game) {
@@ -126,7 +126,7 @@ export class Spells {
     return v;
   }
 
-  // 16/17 关使用形状 0，离线按方形半径计算。
+  // 005fa260 / 005fc5c7 形状 0 采用包含端点的方形。
   area(center: number, r: number) {
     const b = this.game.board,
       cells = [];
@@ -141,8 +141,10 @@ export class Spells {
   choose(e: Enemy) {
     const g = this.game;
     if (!e.mind.battle || e.busy > g.now) return;
-    const s = e.data.skills.find((t) =>
-      canCast(e.mind, e.hp, g.now, (e.ready.get(t.id) ?? 0) <= g.now, t),
+    const s = e.data.skills.find(
+      (t) =>
+        g.battle.abilities[t.id] &&
+        canCast(e.mind, e.hp, g.now, (e.ready.get(t.id) ?? 0) <= g.now, t),
     );
     if (!s) return;
     const skill = g.battle.abilities[s.id];
@@ -211,57 +213,70 @@ export class Spells {
           i,
           this.game.visualTime(t.GridsAnim, t.AffectTime),
         );
-    if (t.Delay) this.delayed.push({ ...c, due: this.game.now + t.Delay });
-    else this.hit(c);
+    // 005f96cd / 005f9dc9 在触发时锁定名单，005f95bb 等待 Delay 后按名单生效。
+    const g = this.game,
+      friends = c.source === g.player ? [g.player] : g.enemies,
+      foes = c.source === g.player ? g.enemies : [g.player];
+    const candidates =
+      t.PropAffectObject === 5
+        ? [...friends, ...foes]
+        : [1, 3].includes(t.PropAffectObject)
+          ? friends
+          : foes;
+    const cells = new Set(this.area(index, t.AffectFactor));
+    let targets =
+      t.PropAffectObject === 0
+        ? [c.source]
+        : candidates.filter((a) => a.hp && cells.has(g.index(a)));
+    // 005f9dc9 对单体类型排除自己，按与释放者的曼哈顿距离选取目标。
+    if (t.PropAffectObject === 1 || t.PropAffectObject === 2) {
+      const origin = g.index(c.source);
+      const distance = (v: Actor) => g.board.distance(origin, g.index(v));
+      targets = targets
+        .filter((v) => v !== c.source)
+        .sort((a, b) => distance(a) - distance(b))
+        .slice(0, 1);
+    }
+    for (const a of targets) {
+      if (t.AffectAnim) {
+        if (skill.modifiers.SpeedDel < 0)
+          this.visuals = this.visuals.filter(
+            (v) => v.actor !== a || v.name !== t.AffectAnim,
+          );
+        this.show(
+          t.AffectAnim,
+          g.index(a),
+          g.visualTime(t.AffectAnim, t.AffectTime),
+          a,
+          t.AffectAnimOffsetX,
+          t.AffectAnimOffsetY,
+        );
+      }
+    }
+    const event = { ...c, targets, due: g.now + t.Delay };
+    if (t.Delay) this.delayed.push(event);
+    else this.hit(event);
   }
-  hit(c: Cast) {
+  hit(c: Cast & { targets: Actor[] }) {
     const g = this.game,
       t = c.skill.trigger;
-    if (t.PropAffectObject === 0) {
-      this.apply(c.source, c.skill);
-      return;
-    }
-    const b = g.board;
-    const targets =
-      t.PropAffectObject === 3
-        ? c.source === g.player
-          ? [g.player]
-          : g.enemies
-        : c.source === g.player
-          ? g.enemies
-          : [g.player];
-    for (const a of targets) {
-      const i = g.index(a);
-      if (
-        a.hp &&
-        Math.max(
-          Math.abs(b.x(i) - b.x(c.index)),
-          Math.abs(b.y(i) - b.y(c.index)),
-        ) <= t.AffectFactor
-      )
-        this.apply(a, c.skill);
-    }
+    const live = c.targets.filter(
+      (a) =>
+        a.hp && !(a === g.player && t.PropAffectObject && g.shield > g.now),
+    );
+    if (live.length && t.AffectSoundRes) g.sound(t.AffectSoundRes);
+    for (const a of live) this.apply(a, c.skill);
   }
   apply(a: Actor, skill: Ability) {
     const g = this.game,
       t = skill.trigger,
       m = skill.modifiers,
-      end = g.now + t.AffectTime;
-    if (a === g.player && t.PropAffectObject && g.shield > g.now) return;
-    if (t.AffectSoundRes) g.sound(t.AffectSoundRes);
-    this.show(
-      t.AffectAnim,
-      g.index(a),
-      g.visualTime(t.AffectAnim, t.AffectTime),
-      a,
-      t.AffectAnimOffsetX,
-      t.AffectAnimOffsetY,
-    );
+      end = g.now + Math.max(0, t.AffectTime - t.Delay);
     if (m.HP > 0) a.hp = Math.min(a.max, a.hp + m.HP);
     if (m.HP < 0) {
       g.damage(a, -m.HP);
       if (t.AffectCount > 1) {
-        const period = t.AffectTime / t.AffectCount;
+        const period = Math.floor(t.AffectTime / t.AffectCount);
         this.pulses.push({
           target: a,
           amount: -m.HP,
@@ -282,6 +297,7 @@ export class Spells {
     if (m.CanUseMoveKey === 0) a.stop = end;
     if (m.IsReversalControl) a.reverse = end;
     if (m.SpeedDel < 0) {
+      // SpeedDel 仍沿用已有单个减速槽，同一技能再次命中刷新持续时间。
       a.slow = end;
       a.penalty = m.SpeedDel * config.rules.speedPerPoint;
     }

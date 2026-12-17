@@ -118,6 +118,7 @@ export class Board {
   map: ReturnType<typeof readMap>;
   pieces: Piece[] = [];
   cells: (Cell | undefined)[] = [];
+  covers: (Cell | undefined)[] = [];
   constructor(
     map: ReturnType<typeof readMap>,
     types: Map<number, ElementInfo>,
@@ -133,6 +134,14 @@ export class Board {
         if (!info) throw Error("缺少物体属性 " + id);
         const piece = { index, info, layer, life: info.life };
         this.pieces.push(piece);
+        if (layer === 0) {
+          info.attrs.forEach((attr, k) => {
+            const cell =
+              index + Math.floor(k / info.w) * map.width + (k % info.w);
+            if (attr & 0x10) this.covers[cell] = { piece, attr };
+          });
+          return;
+        }
         if (layer !== 1) return;
         for (let y = 0; y < info.h; y++)
           for (let x = 0; x < info.w; x++) {
@@ -175,6 +184,8 @@ export class Board {
   }
   pass(i: number, d: number, fire = false) {
     if (i < 0 || i >= this.map.size) return false;
+    const cover = this.covers[i];
+    if (cover && !allows(cover.attr, d, fire)) return false;
     const attr = this.cell(i)?.attr;
     return attr === undefined || allows(attr, d, fire);
   }

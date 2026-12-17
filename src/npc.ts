@@ -107,6 +107,7 @@ export function route(
       return steps.reverse();
     }
     for (const d of [1, 3, 2, 0]) {
+      if (!board.pass(i, 0x80 + d)) continue;
       const j = board.next(i, d),
         next = cost.get(i)! + 1;
       if (j < 0 || (cost.get(j) ?? 9999) <= next || !pass(j, d)) continue;

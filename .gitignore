@@ -21,4 +21,4 @@ dist
 *.njsproj
 *.sln
 *.sw?
-/public/level/
+/public/cache/

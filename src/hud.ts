@@ -64,14 +64,18 @@ export function createHud(view: View, use: (slot: number) => void) {
     ["storage", "btn_storage", 635, 548],
     ["leave", "btn_leavegame", 732, 546],
   ] as const;
-  const states = [0, 0];
-  for (const [i, [id]] of buttons.entries()) {
-    const b = document.getElementById(id)!;
-    b.onpointerenter = () => (states[i] = 2);
-    b.onpointerleave = b.onpointercancel = () => (states[i] = 0);
-    b.onpointerdown = () => (states[i] = 3);
-    b.onpointerup = () => (states[i] = 2);
-  }
+  // gameUI 1002a16b 依次取按下、悬浮、正常、禁用。uiGame.py 的 framescheme，使用实时指针状态，防止拖出、松开或切换面板留下按下帧。
+  const controls = buttons.map(
+    ([id]) => document.getElementById(id) as HTMLButtonElement,
+  );
+  const buttonFrame = (b: HTMLButtonElement) =>
+    b.disabled
+      ? 1
+      : b.matches(":active") && b.matches(":hover")
+        ? 0
+        : b.matches(":hover")
+          ? 2
+          : 3;
   return (g: Game) => {
     const { player: p, now } = g;
     c.clearRect(0, 0, 800, 600);
@@ -165,6 +169,8 @@ export function createHud(view: View, use: (slot: number) => void) {
       button.disabled = g.opening || !g.bag[i] || left > 0 || p.busy > now;
     });
     image("dlg_pveFunc", 620, 538);
-    buttons.forEach(([, key, x, y], i) => image(key, x, y, states[i]));
+    buttons.forEach(([, key, x, y], i) =>
+      image(key, x, y, buttonFrame(controls[i])),
+    );
   };
 }

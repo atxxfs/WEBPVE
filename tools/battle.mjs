@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { inflateSync } from "node:zlib";
 
-const dir = resolve("../..", "config");
+const dir = resolve("public", "config");
 const sizes = readFileSync(resolve(dir, "GameCFG.ini"), "latin1").replace(
   /\r/g,
   "",
@@ -134,7 +134,14 @@ export function loadBattle(filename, slots = []) {
     throw Error("战场计数不符 " + filename);
   const abilities = {};
   for (const id of used) {
-    if (!table[id]) throw Error("config/errorPPP.ini 缺少道具或技能 " + id);
+    if (!table[id]) {
+      if (slots.some((s) => s.icon === id))
+        throw Error("config/errorPPP.ini 缺少道具 " + id);
+      console.warn(
+        filename + " 缺少技能 " + id + "，保留 NPC 配置并跳过该技能",
+      );
+      continue;
+    }
     abilities[id] = table[id];
   }
   const levels = Array.from(

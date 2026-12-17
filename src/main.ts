@@ -17,8 +17,8 @@ async function start() {
   const bytes = async (path: string) =>
     new Uint8Array(await (await file(path)).arrayBuffer());
   const [raw, properties, battle] = await Promise.all([
-    bytes(config.map),
-    bytes("mapElem.prop"),
+    bytes("level/" + config.map),
+    bytes("object/mapElem/mapElem.prop"),
     view.init(),
   ]);
   const map = readMap(raw),

@@ -16,7 +16,7 @@ import type { Battle } from "./skills.ts";
 
 export const WIDTH = 800,
   HEIGHT = 600;
-export const url = (file: string) => import.meta.env.BASE_URL + "level/" + file;
+export const url = (file: string) => import.meta.env.BASE_URL + file;
 export async function file(name: string) {
   const res = await fetch(url(name));
   if (!res.ok) throw Error("无法读取 " + name);
@@ -40,9 +40,9 @@ export class View {
   left = 0;
   top = 0;
   async init() {
-    this.image.src = url("atlas.png");
+    this.image.src = url("cache/atlas.png");
     const [manifest] = await Promise.all([
-      file("frames.json").then((r) => r.json()),
+      file("cache/frames.json").then((r) => r.json()),
       this.image.decode(),
       this.app.init({
         width: WIDTH,
@@ -238,38 +238,56 @@ export class View {
         y > this.top + HEIGHT + 90
       )
         continue;
-      this.under
-        .ellipse(x, y + 4, 17, 7)
-        .fill({ color: 0x062236, alpha: 0.32 });
-      const base = "actor" + a.image;
-      const special = !a.hp
-        ? base + "die"
-        : isPlayer && g.status === "won"
-          ? base + "win"
-          : "";
-      const name = base + (a.walk ? "walk" : "stand");
-      const len = this.frames[name].length;
-      const n = len / 4;
-      const frame = a.walk
-        ? Math.floor(a.walk / config.rules.walkFrameMs)
-        : Math.floor(
-            (now + (isPlayer ? g.introMs : 0)) / config.rules.idleFrameMs,
+      // 顶层遮蔽只影响人物和影子，受伤特效与头标仍独立提交。
+      const hidden = !!b.covers[g.index(a)];
+      if (!hidden) {
+        this.under
+          .ellipse(x, y + 4, 17, 7)
+          .fill({ color: 0x062236, alpha: 0.32 });
+        const base = "actor" + a.image;
+        const special = !a.hp
+          ? base + "die"
+          : isPlayer && g.status === "won"
+            ? base + "win"
+            : "";
+        const name = base + (a.walk ? "walk" : "stand");
+        const len = this.frames[name].length;
+        const n = len / 4;
+        const frame = a.walk
+          ? Math.floor(a.walk / config.rules.walkFrameMs)
+          : Math.floor(
+              (now + (isPlayer ? g.introMs : 0)) / config.rules.idleFrameMs,
+            );
+        const f = !a.walk && len % 4 !== 0 ? frame : a.dir * n + (frame % n);
+        if (this.frames[special])
+          this.draw(
+            special,
+            Math.floor((a.hp ? now : now - a.hitAt) / 100),
+            x,
+            y + 4,
+            y + 20,
           );
-      const f = !a.walk && len % 4 !== 0 ? frame : a.dir * n + (frame % n);
-      if (this.frames[special])
-        this.draw(
-          special,
-          Math.floor((a.hp ? now : now - a.hitAt) / 100),
-          x,
-          y + 4,
-          y + 20,
-        );
-      else this.draw(name, f, x, y + 4, y + 20.5);
+        else this.draw(name, f, x, y + 4, y + 20.5);
+      }
+      if (isPlayer && a.hp)
+        this.effect("playerArrow.eff", g.introMs + now, x + 10, y - 44, true);
       if (a.hp && a.hit > now)
-        this.effect(config.rules.hitEffect, now - a.hitAt, a.x, a.y + 4);
+        this.effect(
+          config.rules.hitEffect,
+          now - a.hitAt,
+          a.x,
+          a.y + 4,
+          hidden,
+        );
     }
     if (g.opening) {
-      this.effect("flash2.eff", g.introMs, p.x, p.y + 4);
+      this.effect(
+        "flash2.eff",
+        g.introMs,
+        p.x,
+        p.y + 4,
+        !!b.covers[g.index(p)],
+      );
       if (g.introMs <= READY_MS)
         this.effect(
           "ready.eff",

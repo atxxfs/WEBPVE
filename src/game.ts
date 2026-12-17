@@ -153,10 +153,9 @@ export class Game {
           data,
           mind,
           ready: new Map(
-            data.skills.map((s) => [
-              s.id,
-              this.now + battle.abilities[s.id].initial,
-            ]),
+            data.skills
+              .filter((s) => battle.abilities[s.id])
+              .map((s) => [s.id, this.now + battle.abilities[s.id].initial]),
           ),
           thinkAt: this.now,
           target: -1,
@@ -253,8 +252,29 @@ export class Game {
       }
       return true;
     };
+    // 转弯管内先走到中心线，禁止从侧壁离开。新增入管居中仅在入口可通行时执行。
+    const offset = (a[cross] % TILE) - 20;
+    if (
+      step &&
+      b.covers[i] &&
+      forward < 0 &&
+      b.pass(i, ((dir + 2) % 4) + 128)
+    ) {
+      a[axis] += sign * Math.min(-forward, step);
+      a.walk += STEP;
+      return;
+    }
     if (!step || !b.pass(i, dir + 128)) {
       a.walk = 0;
+      return;
+    }
+    if (
+      offset &&
+      (b.covers[i] || (b.covers[next] && forward >= 0 && allowed(next, dir)))
+    ) {
+      const shift = -Math.sign(offset) * Math.min(step, Math.abs(offset));
+      a[cross] += shift;
+      a.walk += STEP;
       return;
     }
     if (fits(a.x + dx * step, a.y + dy * step, dir)) {
@@ -274,7 +294,6 @@ export class Game {
       return;
     }
     // 005cfc10，正前方空而侧角受阻时向本格中心修正。正前方堵塞时检查相邻通道的两格。
-    const offset = (a[cross] % TILE) - 20;
     let correction = -offset;
     if (!allowed(next, dir)) {
       if (Math.abs(offset) < 20 - rules.edgeTolerance) {
@@ -316,6 +335,13 @@ export class Game {
       due: this.now + cfg.fuseMs,
       power: this.damagePower,
     });
+    for (const enemy of this.enemies) {
+      if (enemy.mind.battle || enemy.mind.path.includes(i)) {
+        enemy.mind.path = [];
+        enemy.target = -1;
+        enemy.walk = 0;
+      }
+    }
     this.sound(cues.place);
     return true;
   }
@@ -502,40 +528,70 @@ export class Game {
     }
     const midX = b.x(i) * TILE + 20,
       midY = b.y(i) * TILE + 20;
-    const centered = e.x === midX && e.y === midY;
-    if (centered) {
-      if (m.path[0] === i) m.path.shift();
-      if (m.path.some((j) => this.bombs.has(j)) || (m.battle && e.target !== t))
-        m.path = [];
-      if (!m.path.length && this.now >= e.thinkAt) {
-        e.target =
-          m.strategy === 4
-            ? t
-            : wander(b, i, Math.floor(this.random() * 0x8000));
-        m.path =
-          inside(e.target) && this.clear(e.target, 4)
-            ? route(b, i, e.target, (j, d) => inside(j) && this.clear(j, d))
-            : [];
-        e.thinkAt = this.now + (m.battle ? 180 : 480);
-      }
-    }
-    let next = m.path[0] ?? i;
-    if (b.distance(i, next) > 1 || this.bombs.has(next)) next = i;
-    const tx = b.x(next) * TILE + 20,
-      ty = b.y(next) * TILE + 20;
-    const dx = tx - e.x,
-      dy = ty - e.y;
-    if (!dx && !dy) {
+    // 005bb7f6 每次决策先验证目标和路径，失败时方向 9 表示原地停步。
+    const chase = m.strategy === 4;
+    const stop = () => {
       e.walk = 0;
+      m.path = [];
+      e.target = -1;
+    };
+    if ((chase && (!inside(t) || !this.clear(t, 4))) || !m.strategy) {
+      stop();
       return;
     }
-    e.dir = dx ? (dx > 0 ? 0 : 2) : dy > 0 ? 3 : 1;
     const step =
       (this.speed(e, rules.npcBaseSpeed + e.data.Speed * rules.speedPerPoint) *
         STEP) /
       1000;
-    e.x += Math.sign(dx) * Math.min(Math.abs(dx), step);
-    e.y += Math.sign(dy) * Math.min(Math.abs(dy), step);
+    if (chase && t === i) {
+      m.path = [];
+      const axis = e.x !== midX ? "x" : "y",
+        delta = (axis === "x" ? midX : midY) - e[axis];
+      if (delta) {
+        e[axis] += Math.sign(delta) * Math.min(Math.abs(delta), step);
+        e.dir = axis === "x" ? (delta > 0 ? 0 : 2) : delta > 0 ? 3 : 1;
+        e.walk += STEP;
+      } else e.walk = 0;
+      return;
+    }
+    if (m.path[0] === i) m.path.shift();
+    if ((chase && e.target !== t) || m.path.some((j) => this.bombs.has(j)))
+      m.path = [];
+    if (!m.path.length) {
+      if (this.now < e.thinkAt) {
+        e.walk = 0;
+        return;
+      }
+      e.target = chase ? t : wander(b, i, Math.floor(this.random() * 0x8000));
+      if (inside(e.target) && this.clear(e.target, 4))
+        m.path = route(b, i, e.target, (j, d) => inside(j) && this.clear(j, d));
+    }
+    const next = m.path[0];
+    if (next === undefined || b.distance(i, next) !== 1) {
+      stop();
+      return;
+    }
+    const dx = b.x(next) - b.x(i),
+      dy = b.y(next) - b.y(i);
+    const dir = dx ? (dx > 0 ? 0 : 2) : dy > 0 ? 3 : 1;
+    // 005bb1e1 / 005bb9f1 进入相邻格即耗尽单步路径。追踪转弯先走完当前轴。
+    const cross = dx ? "y" : "x",
+      mid = dx ? midY : midX;
+    const delta = mid - e[cross];
+    const side = dx ? (delta > 0 ? 1 : 3) : delta > 0 ? 2 : 0;
+    const align =
+      chase ||
+      b.covers[i] ||
+      b.covers[next] ||
+      (Math.abs(delta) > 1 && !this.clear(b.next(next, side), dir));
+    if (delta && align) {
+      e[cross] += Math.sign(delta) * Math.min(Math.abs(delta), step);
+      e.dir = dx ? (delta > 0 ? 3 : 1) : delta > 0 ? 0 : 2;
+    } else {
+      e.dir = dir;
+      e.x += dx * step;
+      e.y += dy * step;
+    }
     e.walk += STEP;
   }
   tick(dir = -1) {

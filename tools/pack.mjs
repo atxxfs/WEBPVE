@@ -1,11 +1,5 @@
-import {
-  readFileSync,
-  readdirSync,
-  mkdirSync,
-  writeFileSync,
-  copyFileSync,
-} from "node:fs";
-import { resolve, basename } from "node:path";
+import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { PNG } from "pngjs";
 
@@ -13,59 +7,33 @@ import { config } from "../src/config.ts";
 import { readEffect } from "../src/effect.ts";
 import { Board, readMap, readProperties } from "../src/map.ts";
 import { loadBattle } from "./battle.mjs";
+import { imageLibrary } from "./images.mjs";
 import { packSounds } from "./sounds.mjs";
-
-const root = resolve("../.."),
+const root = resolve("public"),
   out = resolve(
     process.argv.includes("--check")
       ? "node_modules/.cache/check-level"
-      : "public/level",
+      : "public/cache",
   );
 mkdirSync(out, { recursive: true });
-function copy(path) {
-  const src = resolve(root, path);
-  copyFileSync(src, resolve(out, basename(path)));
-  return readFileSync(src);
+function asset(path) {
+  return readFileSync(resolve(root, path));
 }
 if (!/^pve\d+_\d+\.map$/i.test(config.map)) throw Error("无效关卡文件名");
-const map = readMap(copy("map/" + config.map));
+const map = readMap(asset("level/" + config.map));
 const board = new Board(
   map,
-  readProperties(copy("object/mapElem/mapElem.prop")),
+  readProperties(asset("object/mapElem/mapElem.prop")),
 );
 
 const battle = loadBattle(config.map, config.slots);
-const sounds = packSounds(root, out, config.map, battle);
+const sounds = packSounds(root, config.map, battle);
 const obj = resolve(root, "object");
-const folders = new Map(),
-  images = new Map(),
+const { files, cache } = imageLibrary(root),
   frames = {},
   sprites = [];
-function files(folder, prefix) {
-  if (!folders.has(folder))
-    folders.set(folder, readdirSync(resolve(obj, folder)).sort());
-  return folders
-    .get(folder)
-    .filter(
-      (n) =>
-        n.toLowerCase().startsWith(prefix.toLowerCase() + "_") &&
-        /^\d{4}_-?\d+_-?\d+\.png$/i.test(n.slice(prefix.length + 1)),
-    )
-    .map((n) => resolve(obj, folder, n));
-}
-function read(file) {
-  if (!images.has(file)) {
-    const [, dx, dy] = file.match(/_(-?\d+)_(-?\d+)\.png$/i);
-    images.set(file, {
-      img: PNG.sync.read(readFileSync(file)),
-      dx: +dx,
-      dy: +dy,
-    });
-  }
-  return images.get(file);
-}
 function add(name, list) {
-  if (!list.length) throw Error("未找到 PNG 帧 " + name);
+  if (!list.length) throw Error("未找到 IMG 帧 " + name);
   frames[name] = list.map(({ img, dx, dy }) => {
     const rect = [0, 0, img.width, img.height, dx, dy];
     sprites.push({ img, rect });
@@ -79,9 +47,9 @@ const groups =
 for (const id of new Set(board.pieces.map((p) => p.info.id))) {
   const folder = "mapElem/" + groups[Math.floor(id / 1000)];
   const base = "elem" + (id % 1000);
-  add("tile" + id, files(folder, base + "_stand").map(read));
+  add("tile" + id, files(folder, base + "_stand"));
   const die = files(folder, base + "_die");
-  if (die.length) add("die" + id, die.map(read));
+  if (die.length) add("die" + id, die);
 }
 
 function ini(file) {
@@ -136,9 +104,9 @@ function actor(id) {
       add(
         "actor" + id + action,
         body.paths.map((n) => ({
-          ...read(n),
-          dx: read(n).dx - 50,
-          dy: read(n).dy - 76,
+          ...n,
+          dx: n.dx - 50,
+          dy: n.dy - 76,
         })),
       );
       continue;
@@ -158,10 +126,7 @@ function actor(id) {
           if (!paths.length || paths.length % 4)
             throw Error("缺少部件 " + part + " / " + id);
           const count = paths.length / 4;
-          overlay(
-            img,
-            read(paths[count * dir + Math.floor((f * count) / stride)]),
-          );
+          overlay(img, paths[count * dir + Math.floor((f * count) / stride)]);
         }
         result.push({ img, dx: -50, dy: -76 });
       }
@@ -177,9 +142,9 @@ function actor(id) {
       add(
         "actor" + id + action,
         path.map((n) => ({
-          ...read(n),
-          dx: read(n).dx - 50,
-          dy: read(n).dy - 76,
+          ...n,
+          dx: n.dx - 50,
+          dy: n.dy - 76,
         })),
       );
   }
@@ -192,6 +157,7 @@ for (const id of new Set([
 const effects = {};
 const names = new Set([
   "ready.eff",
+  "playerArrow.eff",
   "baozha.eff",
   "baohuzhao.eff",
   "default_MapElement.eff",
@@ -208,46 +174,17 @@ for (const name of names) {
   const text = readFileSync(resolve(root, "effect", name), "utf8");
   effects[name] = text;
   for (const { name: key } of readEffect(text).tracks) {
-    if (key !== "tile" && !frames[key]) add(key, files("magic", key).map(read));
+    if (key !== "tile" && !frames[key]) add(key, files("magic", key));
   }
 }
-// FUN_005dac82 使用 res/uiRes/icon/item/item%d.img。参照 data/unpack_object.py
-// 单帧背包图标、多帧数字。每一帧的行数据均紧排。
-function dimg(path) {
-  const buf = readFileSync(resolve(root, "res/uiRes", path));
-  let pos = 40;
-  if (buf.toString("ascii", 4, 8) !== "DIMG")
-    throw Error("DIMG 头错误 " + path);
-  const list = Array.from({ length: buf.readUInt32LE(16) }, () => {
-    const dx = buf.readInt32LE(pos + 4),
-      dy = buf.readInt32LE(pos + 8);
-    const w = buf.readUInt32LE(pos + 16),
-      h = buf.readUInt32LE(pos + 20);
-    if (buf.readUInt32LE(pos + 12) !== 3 || pos + 28 + w * h * 3 > buf.length)
-      throw Error("DIMG 帧错误 " + path);
-    pos += 28;
-    const img = new PNG({ width: w, height: h });
-    for (let i = 0; i < w * h; i++) {
-      const v = buf.readUInt16LE(pos + i * 2);
-      img.data[i * 4] = (v >> 8) & 248;
-      img.data[i * 4 + 1] = (v >> 3) & 252;
-      img.data[i * 4 + 2] = (v << 3) & 248;
-      img.data[i * 4 + 3] = Math.min(255, buf[pos + w * h * 2 + i] * 8);
-    }
-    pos += 3 * w * h;
-    return { img, dx, dy };
-  });
-  if (pos !== buf.length) throw Error("DIMG 长度不匹配 " + path);
-  return list;
-}
 for (const { icon } of config.slots)
-  add("item" + icon, dimg("icon/item/item" + icon + ".img"));
-add("itemNum", dimg("number/itemNum.img"));
+  add("item" + icon, files("icon/item", "item" + icon));
+add("itemNum", files("number", "itemNum"));
 for (let i = 1; i <= 10; i++)
-  add("flame" + i, files("flame", "flame" + i + "_stand").map(read));
-add("flame255", files("flame", "flame255_stand").map(read));
-add("bomb1", files("bomb", "bomb1_stand").map(read));
-add("trap", files("item", "item20009_stand").map(read));
+  add("flame" + i, files("flame", "flame" + i + "_stand"));
+add("flame255", files("flame", "flame255_stand"));
+add("bomb1", files("bomb", "bomb1_stand"));
+add("trap", files("item", "item20009_stand"));
 for (const name of [
   "dlg_statusBar",
   "dlg_pveFunc",
@@ -257,15 +194,15 @@ for (const name of [
   "img_itemMask",
   "img_maskCycle",
 ])
-  add(name, files("ui/game", name).map(read));
+  add(name, files("ui/game", name));
 for (const name of ["btn_leavegame", "number3"])
-  add(name, files("ui/common", name).map(read));
+  add(name, files("ui/common", name));
 const role =
   "- xwk tt xq cl bbl hy mly hwz boy cbz xz ls kl nz wll yy - yd ld ge tb girl".split(
     " ",
   )[config.player.image];
 const portrait = files("ui/room/char", "icon_" + (role || config.player.image));
-if (portrait.length) add("portrait", portrait.map(read));
+if (portrait.length) add("portrait", portrait);
 // levelCFG.py 的主等级与副等级图标。
 const lvl = Math.min(180, Math.max(1, config.player.level)) - 1,
   major = Math.floor(lvl / 6) + 1;
@@ -283,8 +220,8 @@ const prefix =
             : major <= 29
               ? "e"
               : "f";
-add("medal", files("ui/level/medal", String(major).padStart(3, "0")).map(read));
-add("tie", files("ui/level/tie", prefix + "0" + ((lvl % 6) + 1)).map(read));
+add("medal", files("ui/level/medal", String(major).padStart(3, "0")));
+add("tie", files("ui/level/tie", prefix + "0" + ((lvl % 6) + 1)));
 
 // 按高度装架，每帧留 1 像素边距。坐标表顺序独立于装箱顺序。
 sprites.sort((a, b) => b.img.height - a.img.height);
@@ -317,8 +254,8 @@ writeFileSync(
 );
 console.log(
   config.map,
-  images.size,
-  "PNGs →",
+  cache.size,
+  "IMG →",
   sprites.length,
   "frames",
   width + "×" + height,
