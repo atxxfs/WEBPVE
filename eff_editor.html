@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EFF 特效编辑器</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/eff-editor/editor.css" />
+  </head>
+  <body>
+    <header>
+      <h1>
+        <svg class="logo" viewBox="0 0 36 36" fill="none">
+          <path
+            fill="#a587ff"
+            d="M15 2Q17 16 30 18Q17 20 15 34Q13 20 0 18Q13 16 15 2"
+          />
+          <path
+            fill="#e2d6ff"
+            d="M28 0Q29 6 35 7Q29 8 28 14Q27 8 21 7Q27 6 28 0M28 24L33 29L28 34L23 29Z"
+          /></svg
+        >EFF 特效编辑器
+      </h1>
+      <div class="file">
+        <i data-icon="folder"></i
+        ><select id="files" aria-label="打开已有特效"></select
+        ><span id="dirty" hidden title="尚未下载"></span>
+      </div>
+      <div class="spacer"></div>
+      <button id="new" data-icon="plus">新建</button>
+      <button id="upload" data-icon="upload">上传<span>.eff</span></button>
+      <input id="local" type="file" accept=".eff" hidden />
+      <button id="download" class="primary" data-icon="download">
+        下载<span>.eff</span>
+      </button>
+    </header>
+    <main>
+      <aside class="left">
+        <div class="heading">
+          <h2 data-icon="layers">Magic 图层</h2>
+          <b id="count"></b
+          ><button
+            id="add"
+            class="accent"
+            data-icon="plus"
+            title="添加 Magic 图层"
+          >
+            添加
+          </button>
+        </div>
+        <div id="layers" class="list"></div>
+        <section id="trackPanel">
+          <div class="heading">
+            <h2 data-icon="settings">图层参数</h2>
+            <button
+              id="remove"
+              class="plain danger"
+              data-icon="trash"
+              title="删除图层"
+            ></button>
+          </div>
+          <div class="fields two">
+            <label>起始帧<input id="first" type="number" min="0" /></label>
+            <label
+              >帧间隔 (ms)<input id="interval" type="number" min="1"
+            /></label>
+            <label title="数值越小越靠前，同层按列表顺序叠加"
+              >层级<input id="depth" type="number"
+            /></label>
+            <label
+              >混合模式<select id="blend">
+                <option value="0">正常</option>
+                <option value="1">叠加发光</option>
+              </select></label
+            >
+          </div>
+          <button id="replace" data-icon="swap">替换素材</button>
+        </section>
+      </aside>
+      <article>
+        <div class="globals">
+          <h2 data-icon="sliders">全局参数</h2>
+          <b title="文件格式版本">v9</b>
+          <div class="spacer"></div>
+          <label title="写入文件的第一个全局标志"
+            >播放方式<select id="mode">
+              <option value="0">单次</option>
+              <option value="1">循环</option>
+              <option value="2">循环 (2)</option>
+            </select></label
+          >
+          <label title="第二个全局标志，当前游戏未使用"
+            >标志 2<input id="flag" type="number"
+          /></label>
+        </div>
+        <div id="stage">
+          <div class="overlay">
+            <div id="status">实时预览</div>
+            <div class="tools">
+              <button
+                id="toggleGrid"
+                class="plain"
+                data-icon="grid"
+                title="显示或隐藏网格"
+                aria-pressed="true"
+              ></button
+              ><label title="预览背景色"
+                ><input
+                  id="bg"
+                  type="color"
+                  aria-label="预览背景色"
+                  value="#101119"
+              /></label>
+            </div>
+          </div>
+          <div id="notice" hidden></div>
+          <div class="zoom tools">
+            <button id="out" data-icon="minus" title="缩小"></button
+            ><button id="zoom" title="恢复 100%">100%</button
+            ><button id="in" data-icon="plus" title="放大"></button
+            ><button id="fit" data-icon="fit" title="适应窗口"></button>
+          </div>
+        </div>
+        <footer>
+          <div class="time">
+            <strong id="now"></strong><span>/</span><span id="total"></span
+            ><select id="speed" aria-label="预览速度">
+              <option>0.25×</option>
+              <option>0.5×</option>
+              <option selected>1×</option>
+              <option>1.5×</option>
+              <option>2×</option>
+            </select>
+          </div>
+          <div id="strip">
+            <div id="ticks"></div>
+            <input
+              id="progress"
+              type="range"
+              min="0"
+              step="1"
+              aria-label="预览进度"
+            />
+            <div id="marks"></div>
+          </div>
+          <div class="controls">
+            <button id="home" data-icon="home" title="回第一帧"></button>
+            <button id="back" data-icon="back" title="后退 10 ms">10</button>
+            <button id="play" class="primary" title="播放或暂停"></button>
+            <button id="next" data-icon="next" title="前进 10 ms">10</button>
+            <button id="repeat" title="单次或重复预览"></button>
+          </div>
+        </footer>
+      </article>
+      <aside class="right">
+        <div class="heading">
+          <h2 data-icon="keys">时间节点</h2>
+          <b id="keyCount"></b
+          ><button
+            id="addKey"
+            data-icon="plus"
+            class="accent"
+            title="在当前时间或下一个可用时间添加节点"
+          >
+            添加
+          </button>
+        </div>
+        <div id="keys" class="list"></div>
+        <section id="inspector">
+          <div class="heading">
+            <h2 data-icon="edit">节点属性</h2>
+            <button
+              id="deleteKey"
+              class="plain danger"
+              data-icon="trash"
+              title="删除节点"
+            ></button>
+          </div>
+          <div class="fields">
+            <label class="line"
+              >时间 (ms)<input
+                id="ms"
+                type="number"
+                min="0"
+                title="按回车或移开焦点后自动排序"
+            /></label>
+            <div>
+              位置 (px)
+              <div class="row">
+                <label>X<input id="x" type="number" step="any" /></label
+                ><label>Y<input id="y" type="number" step="any" /></label
+                ><label title="二维预览保留 Z 值"
+                  >Z<input id="z" type="number" step="any"
+                /></label>
+              </div>
+            </div>
+            <div>
+              缩放
+              <div class="row">
+                <label>X<input id="sx" type="number" step="0.01" /></label
+                ><label>Y<input id="sy" type="number" step="0.01" /></label>
+              </div>
+            </div>
+            <label class="line"
+              >旋转 (°)<input
+                id="angleSlider"
+                type="range"
+                min="-360"
+                max="360"
+                aria-label="旋转滑块" /><input
+                id="angle"
+                type="number"
+                step="any"
+            /></label>
+            <label class="line"
+              >颜色<input id="tint" type="color" /><code id="hex"></code
+            ></label>
+            <label class="line" title="0 为全透明，1 为不透明"
+              >不透明度<input
+                id="opacity"
+                aria-label="不透明度滑块"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01" /><input
+                id="alpha"
+                type="number"
+                min="0"
+                step="0.01"
+            /></label>
+            <small>相邻节点之间的参数按时间线性插值。</small>
+          </div>
+        </section>
+      </aside>
+    </main>
+    <dialog id="picker">
+      <div class="heading">
+        <h2 data-icon="layers" id="pickTitle">选择 Magic 素材</h2>
+        <b id="assetCount"></b
+        ><button class="plain close" data-icon="close" title="关闭"></button>
+      </div>
+      <input
+        type="search"
+        placeholder="搜索 magic 名称或编号"
+        id="search"
+        aria-label="搜索素材"
+      />
+      <div id="assets"></div>
+    </dialog>
+    <dialog id="nameDialog">
+      <form method="dialog">
+        <div class="heading"><h2 id="nameTitle"></h2></div>
+        <label
+          >文件名<input
+            id="filename"
+            required
+            maxlength="120"
+            autocomplete="off"
+        /></label>
+        <div class="actions">
+          <button type="button" class="close">取消</button
+          ><button class="primary" id="submit" value="ok">确定</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="message" role="status">正在加载 Magic 图集…</div>
+    <script type="module" src="./src/eff-editor/main.ts"></script>
+  </body>
+</html>

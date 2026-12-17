@@ -21,4 +21,14 @@ dist
 *.njsproj
 *.sln
 *.sw?
+/.vscode/
+/docs/
 /public/cache/
+/public/data/
+/public/effect/
+/public/config/
+/public/sound/
+/public/music/
+/public/level/
+/public/object/
+/tests/

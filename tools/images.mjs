@@ -51,7 +51,7 @@ export function imageLibrary(root) {
     cache.set(key, list);
     return list;
   }
-  return { files, cache };
+  return { files, cache, names: [...entries.keys()] };
 }
 function decode(buf, key) {
   if (buf.toString("ascii", 4, 8) !== "DIMG" || buf.readUInt32LE(12) !== 24)

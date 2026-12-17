@@ -1,6 +1,6 @@
 // 更换地图、造型或图标后重启 npm run dev，构建脚本只打包本关需要的资源。
 export const config = {
-  map: "pve23_4.map",
+  map: "pve16_4.map",
   player: {
     image: 4,
     nickname: "永恒",
