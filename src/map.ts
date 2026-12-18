@@ -166,6 +166,15 @@ export class Board {
     const c = this.cells[i];
     return c?.piece.life === 0 && !c.piece.dying ? undefined : c;
   }
+  // 005ef20f 的火焰方向位表示入格方向，离开时检查相对一侧。
+  fireExit(i: number, d: number) {
+    return this.pass(i, (d + 2) % 4, true);
+  }
+  removeCover(piece: Piece) {
+    if (piece.layer !== 0) return;
+    for (let i = 0; i < this.covers.length; i++)
+      if (this.covers[i]?.piece === piece) this.covers[i] = undefined;
+  }
   pass(i: number, d: number, fire = false) {
     if (i < 0 || i >= this.map.size) return false;
     const cover = this.covers[i];

@@ -53,6 +53,13 @@ export function sampleTrack(keys: Keyframe[], ms: number) {
   };
 }
 
+// 005f91a8 在扩展名前插入方向名。
+export function projectileNames(name: string) {
+  return ["RIGHT", "UP", "LEFT", "DOWN"].map((dir) =>
+    name.replace(/\.json$/i, "_" + dir + ".json"),
+  );
+}
+
 export function readEffect(data: Effect) {
   const [version, raw, flags] = data;
   if (version !== 9 || !raw.length) throw Error("特效格式不支持");

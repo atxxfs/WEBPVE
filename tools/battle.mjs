@@ -5,6 +5,12 @@ function json(file) {
   return JSON.parse(readFileSync(resolve("public/config", file), "utf8"));
 }
 
+function ids(value) {
+  return value
+    ? String(value).split(",").map(Number).filter(Number.isInteger)
+    : [];
+}
+
 export function loadBattle(filename, slots = []) {
   const { battle } = JSON.parse(
     readFileSync(resolve("public/level", filename), "utf8"),
@@ -45,10 +51,13 @@ export function loadBattle(filename, slots = []) {
       prepare: item.PrepareState,
       trap: item.TrapState ?? {},
       trigger: item.TriggerState,
+      move: item.MoveState,
+      unchain: ids(item.modifiers?.UnchainProps),
+      immunity: ids(item.modifiers?.ImmunityProps),
       modifiers: Object.fromEntries(
-        Object.entries(item.modifiers ?? {}).filter(
-          ([, value]) => typeof value === "number",
-        ),
+        Object.entries(item.modifiers ?? {})
+          .filter(([, v]) => typeof v === "number" || /^[+-]?\d+$/.test(v))
+          .map(([key, v]) => [key, Number(v)]),
       ),
     };
   }

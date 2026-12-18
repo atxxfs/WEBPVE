@@ -14,9 +14,10 @@ export function packSounds(root, map, battle) {
   const music = mapMusic(root, map),
     files = {};
   const needed = new Set(Object.values(cues));
-  for (const { prepare, trigger } of Object.values(battle.abilities))
+  for (const { prepare, trigger, move } of Object.values(battle.abilities))
     for (const s of [
       prepare.SoundRes,
+      move?.SoundRes,
       trigger.SceneSoundRes,
       trigger.AffectSoundRes,
     ])

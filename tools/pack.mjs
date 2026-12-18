@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { PNG } from "pngjs";
 
 import { config, levelDir } from "../src/config.ts";
-import { readEffect } from "../src/effect.ts";
+import { readEffect, projectileNames } from "../src/effect.ts";
 import { Board, entranceIds, readMap, readProperties } from "../src/map.ts";
 import { loadBattle } from "./battle.mjs";
 import { imageLibrary } from "./images.mjs";
@@ -160,6 +160,12 @@ const required = new Set([
 ]);
 const names = new Set(required);
 for (const skill of Object.values(battle.abilities)) {
+  if (skill.move?.AnimID) {
+    const variants = projectileNames(skill.move.AnimID);
+    if (variants.some((key) => existsSync(resolve(root, "effect", key))))
+      for (const key of variants) names.add(key);
+    else names.add(skill.move.AnimID);
+  }
   for (const state of [skill.prepare, skill.trigger, skill.trap]) {
     for (const v of Object.values(state))
       if (typeof v === "string" && v.endsWith(".json")) names.add(v);

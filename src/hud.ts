@@ -152,7 +152,7 @@ export function createHud(view: View, use: (slot: number) => void) {
     c.fillStyle = "#1898df";
     c.fillRect(0, 540, 623, 60);
     image("dlg_statusBar", 0, 540);
-    digits(g.capacity - g.bombs.size, 48);
+    digits(g.available, 48);
     digits(g.range, 99);
     digits(
       Math.max(
@@ -165,13 +165,12 @@ export function createHud(view: View, use: (slot: number) => void) {
       ),
       150,
     );
-    if (g.bombs.size >= g.capacity)
+    if (g.spent)
       mask(
         "img_maskCycle",
         2,
         542,
-        (Math.min(...Array.from(g.bombs.values(), (b) => b.due)) - now) /
-          config.fuseMs,
+        Math.max(0, 1 - g.resumeElapsed / Math.max(1, g.resumeMs)),
       );
     slots.forEach((button, i) => {
       const id = config.slots[i].icon,

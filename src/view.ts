@@ -5,7 +5,7 @@ import type { SoundBank } from "./cues.ts";
 import { readEffect, type Effect as EffectData } from "./effect.ts";
 import { type Game, READY_MS, DESTRUCTION_MS } from "./game.ts";
 import { TILE, directions, type Piece } from "./map.ts";
-import { anchor } from "./placement.ts";
+import { anchor, depth } from "./placement.ts";
 import type { Battle } from "./skills.ts";
 
 export const WIDTH = 800,
@@ -98,7 +98,14 @@ export class View {
     s.position.set(Math.round(x + f.dx), Math.round(y + f.dy));
     return s;
   }
-  effect(name: string, age: number, x: number, y: number, screen = false) {
+  effect(
+    name: string,
+    age: number,
+    x: number,
+    y: number,
+    screen = false,
+    base = y,
+  ) {
     const fx = this.fx[name];
     if (!fx || !fx.duration) return;
     const ms = fx.loop ? age % fx.duration : age;
@@ -113,14 +120,14 @@ export class View {
       const z = screen
         ? 90000 - t.layer
         : t.layer > 0
-          ? y - 1
-          : y + 24 - t.layer;
+          ? base - 0.05
+          : base + 0.1 - t.layer * 0.001;
       const s = this.draw(
         t.name,
         index,
         0,
         0,
-        z + order * 0.001,
+        z + order * 0.00001,
         k.alpha,
         k.tint,
       );
@@ -149,6 +156,7 @@ export class View {
     this.world.position.set(-this.left, -this.top);
     const sx = (i: number) => b.x(i) * TILE,
       sy = (i: number) => b.y(i) * TILE;
+    const cellDepth = (i: number) => depth(b.x(i), b.y(i), b.map.width);
     const tile = (piece: Piece, age?: number) => {
       const { info, index, layer } = piece;
       const x = sx(index) - info.dx,
@@ -185,14 +193,8 @@ export class View {
       )
         return;
       const f = Math.floor((age ?? (active ? elapsed : now)) / interval);
-      const z =
-        layer === 2
-          ? 0
-          : layer === 0
-            ? 80000
-            : info.attrs.some((a) => a & 15)
-              ? 0.5
-              : sy(index) + info.h * TILE;
+      const base = depth(b.x(index), b.y(index) + info.h - 1, b.map.width);
+      const z = layer === 2 ? base - 10000 : base + (layer === 0 ? 0.08 : 0);
       this.draw(name, f, x, y, z);
     };
     for (const piece of b.pieces) if (piece.life !== 0) tile(piece);
@@ -205,7 +207,7 @@ export class View {
         Math.floor(now / 100),
         sx(index),
         sy(index) - 10,
-        sy(index) + 28,
+        cellDepth(index) - 0.3,
       );
     for (const { index, due } of g.bombs.values()) {
       if (b.covers[index]) continue;
@@ -216,7 +218,7 @@ export class View {
         Math.floor((now + config.fuseMs - due) / config.rules.bombFrameMs),
         x - 2,
         y - 15,
-        y + 29,
+        cellDepth(index) - 0.2,
       );
     }
     // 00606f28 每段独立建图元。伤害格固定，图元从爆心移至目标再回收。
@@ -232,7 +234,7 @@ export class View {
           frame,
           sx(fire.origin) + vx * fire.offset,
           sy(fire.origin) + vy * fire.offset,
-          70001,
+          cellDepth(i) - 0.1,
         );
       }
     }
@@ -241,7 +243,13 @@ export class View {
       const frame = Math.floor((now - g.boundaryAt) / 150);
       for (let y = field.oy; y < field.oy + field.h; y++)
         for (let x = field.ox; x < field.ox + field.w; x++)
-          this.draw("flame255", frame, x * TILE, y * TILE, 60000);
+          this.draw(
+            "flame255",
+            frame,
+            x * TILE,
+            y * TILE,
+            depth(x, y, b.map.width) - 0.1,
+          );
     }
     for (const a of [...g.enemies, p]) {
       if (a !== p && !a.hp) continue;
@@ -256,7 +264,9 @@ export class View {
       )
         continue;
       // 顶层遮蔽只影响人物和影子，受伤特效与头标仍独立提交。
-      const hidden = !!b.covers[g.index(a)];
+      const cell = g.index(a);
+      const hidden = !!b.covers[cell];
+      const z = cellDepth(cell) + (isPlayer ? 0.04 : 0.02);
       if (!hidden) {
         this.draw("shadow", 0, x - 20, y - 25, 1);
         const base = "actor" + a.image;
@@ -280,9 +290,9 @@ export class View {
             Math.floor((a.hp ? now : now - a.hitAt) / 100),
             x,
             y,
-            y + 20,
+            z,
           );
-        else this.draw(name, f, x, y, y + 20.5);
+        else this.draw(name, f, x, y, z);
       }
       if (isPlayer && a.hp)
         this.effect(
@@ -293,7 +303,7 @@ export class View {
           true,
         );
       if (a.hp && a.hit > now)
-        this.effect(config.rules.hitEffect, now - a.hitAt, x, y, hidden);
+        this.effect(config.rules.hitEffect, now - a.hitAt, x, y, hidden, z);
     }
     if (g.opening) {
       const pos = anchor(p.x, p.y);
@@ -303,6 +313,7 @@ export class View {
         pos.x,
         pos.y,
         !!b.covers[g.index(p)],
+        cellDepth(g.index(p)),
       );
       if (g.introMs <= READY_MS)
         this.effect(
@@ -313,12 +324,26 @@ export class View {
           true,
         );
     }
+    for (const f of g.spells.flights)
+      if (f.name)
+        this.effect(
+          f.name,
+          now - f.start,
+          f.x,
+          f.y - 11,
+          false,
+          depth(Math.floor(f.x / TILE), Math.floor(f.y / TILE), b.map.width),
+        );
     for (const v of g.spells.visuals) {
+      // 005f827b 和 005fad25 都绑定角色，使用同一挂点。提示格按 (+28,+30) 换算。
+      const pos = v.actor && anchor(v.actor.x, v.actor.y);
       this.effect(
         v.name,
         now - v.start,
-        (v.actor ? v.actor.x - 8 : sx(v.index) + 20) + v.dx,
-        (v.actor ? v.actor.y - 21 : sy(v.index) + 20) + v.dy,
+        pos ? pos.x : sx(v.index) + 20 + v.dx,
+        pos ? pos.y - 10 : sy(v.index) + 9 + v.dy,
+        false,
+        cellDepth(v.actor ? g.index(v.actor) : v.index),
       );
     }
     for (const f of g.effects) tile(f.piece, now - f.start);

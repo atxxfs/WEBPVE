@@ -1,6 +1,8 @@
 import { config } from "./config.ts";
+import { projectileNames } from "./effect.ts";
 import type { Actor, Enemy, Game } from "./game.ts";
-import { canCast } from "./npc.ts";
+import { TILE, directions } from "./map.ts";
+import { addEnmity, canCast } from "./npc.ts";
 
 export interface Trigger {
   time: number;
@@ -71,6 +73,18 @@ interface Ability {
     AffectFactor: number;
     PropAffectObject: number;
   };
+  unchain: number[];
+  immunity: number[];
+  move?: {
+    AnimID: Anim;
+    MaxMoveDistance: number;
+    MoveSpeed: number;
+    MoveType: number;
+    IsIgniteBomb: number;
+    HitPlayerPower: number;
+    DestroyMapItemPower: number;
+    SoundRes: Anim;
+  };
   modifiers: Record<string, number>;
 }
 export interface Battle {
@@ -83,7 +97,21 @@ export interface Battle {
 }
 
 type Cast = { source: Actor; skill: Ability; index: number; due: number };
+type Flight = Cast & {
+  start: number;
+  fromX: number;
+  fromY: number;
+  dx: number;
+  dy: number;
+  x: number;
+  y: number;
+  name: Anim;
+  victims: Set<Actor>;
+  destroyed: Set<number>;
+};
 type Visual = {
+  skillId?: number;
+  preparing?: Actor;
   name: string;
   index: number;
   actor?: Actor;
@@ -94,6 +122,7 @@ type Visual = {
 };
 type Trap = Cast & { effect?: Visual };
 type Pulse = {
+  skillId: number;
   target: Actor;
   amount: number;
   next: number;
@@ -108,6 +137,71 @@ export class Spells {
   delayed: (Cast & { targets: Actor[] })[] = [];
   traps: Trap[] = [];
   pulses: Pulse[] = [];
+  flights: Flight[] = [];
+  statuses: { target: Actor; skill: Ability; end: number }[] = [];
+  active(a: Actor) {
+    return this.statuses.filter((s) => s.target === a && s.end > this.game.now);
+  }
+  bonus(a: Actor, key: string) {
+    return this.active(a).reduce(
+      (sum, s) => sum + (s.skill.modifiers[key] ?? 0),
+      0,
+    );
+  }
+  blocked(a: Actor, key: string) {
+    return this.active(a).some((s) => s.skill.modifiers[key] === 0);
+  }
+  immune(a: Actor, id: number) {
+    return this.active(a).some((s) => s.skill.immunity.includes(id));
+  }
+  // 005fa37a 对场上所有 NPC 分发仇恨改变。005fac56 / 005faca1 到期应用反值。
+  enmity(delta: number) {
+    if (delta)
+      for (const e of this.game.enemies) if (e.hp) addEnmity(e.mind, delta);
+  }
+  remove(a: Actor, ids: number[]) {
+    if (!ids.length) return;
+    this.statuses = this.statuses.filter((s) => {
+      if (s.target !== a || !ids.includes(s.skill.id)) return true;
+      this.enmity(-s.skill.modifiers.Enmity);
+      return false;
+    });
+    this.pulses = this.pulses.filter(
+      (p) => p.target !== a || !ids.includes(p.skillId),
+    );
+    this.visuals = this.visuals.filter(
+      (v) => v.actor !== a || !ids.includes(v.skillId ?? -1),
+    );
+    this.delayed.forEach((c) => {
+      if (ids.includes(c.skill.id))
+        c.targets = c.targets.filter((v) => v !== a);
+    });
+    this.refresh(a);
+  }
+  refresh(a: Actor) {
+    a.stop = a.reverse = a.haste = a.slow = a.defenseUntil = a.touchUntil = 0;
+    for (const { skill, end } of this.active(a)) {
+      const m = skill.modifiers;
+      if (m.CanUseMoveKey === 0) a.stop = Math.max(a.stop, end);
+      if (m.IsReversalControl) a.reverse = Math.max(a.reverse, end);
+      if (m.SpeedDel < 0) {
+        a.slow = end;
+        a.penalty = m.SpeedDel * config.rules.speedPerPoint;
+      }
+      if (m.SpeedDel > 0) {
+        a.haste = end;
+        a.bonus = m.SpeedDel * config.rules.speedPerPoint;
+      }
+      if (m.Defence) {
+        a.defenseBonus = m.Defence;
+        a.defenseUntil = end;
+      }
+      if (m.TouchHarmValue) {
+        a.touchBonus = m.TouchHarmValue;
+        a.touchUntil = end;
+      }
+    }
+  }
   constructor(game: Game) {
     this.game = game;
   }
@@ -122,7 +216,15 @@ export class Spells {
   ) {
     if (!name) return;
     const start = this.game.now;
-    const v = { name, index, actor, start, end: start + duration, dx, dy };
+    const v: Visual = {
+      name,
+      index,
+      actor,
+      start,
+      end: start + duration,
+      dx,
+      dy,
+    };
     this.visuals.push(v);
     return v;
   }
@@ -174,17 +276,17 @@ export class Spells {
       return;
     }
     source.busy = due;
+    const first = this.visuals.length;
     this.show(
       p.PrepareAnim,
       index,
       this.game.visualTime(p.PrepareAnim, p.PrepareTime),
       source,
-      p.OffsetX,
-      p.OffsetY,
     );
     if (p.HintAinm)
       for (const i of this.area(index, p.HintFactor))
         this.show(p.HintAinm, i, p.PrepareTime);
+    for (const v of this.visuals.slice(first)) v.preparing = source;
     this.preparing.push(c);
   }
   release(c: Cast) {
@@ -212,9 +314,97 @@ export class Spells {
         t.OffsetY,
       );
       this.traps.push({ ...c, due: this.game.now + t.AffectTime, effect });
-    } else this.fire(c, source);
+    } else if (skill.move?.MoveSpeed && skill.move.MoveType === 0)
+      this.launch(c);
+    else this.fire(c, source);
   }
-  fire(c: Cast, anchor: Actor) {
+  // 005f913b 定点技能指向目标格中心，方向技能按最大射程延长。
+  launch(c: Cast) {
+    const g = this.game,
+      b = g.board,
+      m = c.skill.move!,
+      a = c.source;
+    const fromX = a.x,
+      fromY = a.y;
+    let dx = (b.x(c.index) + 0.5) * TILE - fromX;
+    let dy = (b.y(c.index) + 0.5) * TILE - fromY;
+    if (!dx && !dy && a === g.player) {
+      dx = directions[a.dir][0] * m.MaxMoveDistance * TILE;
+      dy = directions[a.dir][1] * m.MaxMoveDistance * TILE;
+    }
+    const distance = Math.hypot(dx, dy);
+    if (!distance) return this.fire(c, a);
+    const dir =
+      Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 0 : 2) : dy > 0 ? 3 : 1;
+    const name = m.AnimID && projectileNames(m.AnimID)[dir];
+    if (m.SoundRes) g.sound(m.SoundRes);
+    this.flights.push({
+      ...c,
+      fromX,
+      fromY,
+      dx,
+      dy,
+      x: fromX,
+      y: fromY,
+      start: g.now,
+      due: g.now + (distance * 1000) / m.MoveSpeed,
+      name:
+        name && !g.effectTimings[name] && g.effectTimings[m.AnimID]
+          ? m.AnimID
+          : name,
+      victims: new Set(),
+      destroyed: new Set(),
+    });
+  }
+  // 005f8c14 先判断到达，然后检测沿途人物、物体、糖泡。移动结束才进入 TriggerState。
+  advanceFlight(f: Flight) {
+    const g = this.game,
+      b = g.board,
+      m = f.skill.move!;
+    const fraction = Math.min(1, (g.now - f.start) / (f.due - f.start));
+    f.x = f.fromX + fraction * f.dx;
+    f.y = f.fromY + fraction * f.dy;
+    const i = b.at(Math.floor(f.x / TILE), Math.floor(f.y / TILE));
+    if (i < 0) return false;
+    let done = fraction === 1;
+    if (!done && m.HitPlayerPower) {
+      for (const a of [g.player, ...g.enemies]) {
+        if (
+          a !== f.source &&
+          a.hp &&
+          g.index(a) === i &&
+          !this.immune(a, f.skill.id)
+        ) {
+          f.victims.add(a);
+          if (f.victims.size >= m.HitPlayerPower) {
+            done = true;
+            break;
+          }
+        }
+      }
+    }
+    const piece = b.cell(i)?.piece;
+    if (
+      !done &&
+      m.DestroyMapItemPower &&
+      piece &&
+      piece.life > 0 &&
+      !f.destroyed.has(piece.index)
+    ) {
+      f.destroyed.add(piece.index);
+      g.breakPiece(piece);
+      done = f.destroyed.size >= m.DestroyMapItemPower;
+    }
+    const bomb = g.bombs.get(i);
+    if (!done && bomb && m.IsIgniteBomb) {
+      bomb.due = g.now;
+      done = true;
+    }
+    if (!done) return true;
+    this.fire({ ...f, index: i }, f.source, f.victims);
+    return false;
+  }
+  fire(c: Cast, anchor: Actor, crossed = new Set<Actor>()) {
     const { index, skill } = c,
       t = skill.trigger;
     if (t.SceneSoundRes) this.game.sound(t.SceneSoundRes);
@@ -223,8 +413,6 @@ export class Spells {
       index,
       this.game.visualTime(t.FireAnim, t.AffectTime),
       anchor,
-      t.FireAnimOffsetX,
-      t.FireAnimOffsetY,
     );
     if (t.GridsAnim)
       for (const i of this.area(index, t.AffectFactor))
@@ -247,7 +435,12 @@ export class Spells {
     let targets =
       t.PropAffectObject === 0
         ? [c.source]
-        : candidates.filter((a) => a.hp && cells.has(g.index(a)));
+        : candidates.filter(
+            (a) =>
+              a.hp &&
+              !this.immune(a, skill.id) &&
+              (crossed.has(a) || cells.has(g.index(a))),
+          );
     // 005f9dc9 对单体类型排除自己，按与释放者的曼哈顿距离选取目标。
     if (t.PropAffectObject === 1 || t.PropAffectObject === 2) {
       const origin = g.index(c.source);
@@ -263,14 +456,13 @@ export class Spells {
           this.visuals = this.visuals.filter(
             (v) => v.actor !== a || v.name !== t.AffectAnim,
           );
-        this.show(
+        const visual = this.show(
           t.AffectAnim,
           g.index(a),
           g.visualTime(t.AffectAnim, t.AffectTime),
           a,
-          t.AffectAnimOffsetX,
-          t.AffectAnimOffsetY,
         );
+        if (visual) visual.skillId = skill.id;
       }
     }
     const event = { ...c, targets, due: g.now + t.Delay };
@@ -282,7 +474,9 @@ export class Spells {
       t = c.skill.trigger;
     const live = c.targets.filter(
       (a) =>
-        a.hp && !(a === g.player && t.PropAffectObject && g.shield > g.now),
+        a.hp &&
+        !this.immune(a, c.skill.id) &&
+        !(a === g.player && t.PropAffectObject && g.shield > g.now),
     );
     if (live.length && t.AffectSoundRes) g.sound(t.AffectSoundRes);
     for (const a of live) this.apply(a, c.skill);
@@ -292,6 +486,10 @@ export class Spells {
       t = skill.trigger,
       m = skill.modifiers,
       end = g.now + Math.max(0, t.AffectTime - t.Delay);
+    if (m.Relive && a.hp) return;
+    this.remove(a, skill.unchain);
+    if (m.SetTotalPercentHP)
+      a.hp = Math.max(1, Math.floor(a.max * m.SetTotalPercentHP));
     if (m.HP > 0) a.hp = Math.min(a.max, a.hp + m.HP);
     if (m.HP < 0) {
       g.damage(a, -m.HP);
@@ -299,6 +497,7 @@ export class Spells {
         const period = Math.floor(t.AffectTime / t.AffectCount);
         this.pulses.push({
           target: a,
+          skillId: skill.id,
           amount: -m.HP,
           period,
           next: g.now + period,
@@ -306,40 +505,33 @@ export class Spells {
         });
       }
     }
-    if (m.Defence) {
-      a.defenseBonus = m.Defence;
-      a.defenseUntil = end;
+    const old = this.statuses.find(
+      (s) => s.target === a && s.skill.id === skill.id,
+    );
+    if (old) old.end = end;
+    else {
+      this.statuses.push({ target: a, skill, end });
+      this.enmity(m.Enmity);
     }
-    if (m.TouchHarmValue) {
-      a.touchBonus = m.TouchHarmValue;
-      a.touchUntil = end;
-    }
-    if (m.CanUseMoveKey === 0) a.stop = end;
-    if (m.IsReversalControl) a.reverse = end;
-    if (m.SpeedDel < 0) {
-      // SpeedDel 仍沿用已有单个减速槽，同一技能再次命中刷新持续时间。
-      a.slow = end;
-      a.penalty = m.SpeedDel * config.rules.speedPerPoint;
-    }
-    if (m.SpeedDel > 0) {
-      a.haste = end;
-      a.bonus = m.SpeedDel * config.rules.speedPerPoint;
-    }
+    this.refresh(a);
     if (m.SetCurPercentHP)
       a.hp = Math.max(1, Math.floor(a.hp * m.SetCurPercentHP));
     if (m.Invincible) g.shield = end;
-    if (m.PVEBombPower) {
-      g.power = end;
-      g.powerBonus = m.PVEBombPower;
-    }
-    if (m.BombCountDel) {
-      g.extra = end;
-      g.extraCount = m.BombCountDel;
-    }
   }
   update() {
     const g = this.game;
+    const expired = new Set<Actor>();
+    this.statuses = this.statuses.filter((s) => {
+      if (s.end > g.now) return true;
+      this.enmity(-s.skill.modifiers.Enmity);
+      expired.add(s.target);
+      return false;
+    });
+    for (const a of expired) this.refresh(a);
+    this.flights = this.flights.filter((f) => this.advanceFlight(f));
     this.preparing = this.preparing.filter((c) => {
+      if (!c.source.hp || c.due <= g.now)
+        this.visuals = this.visuals.filter((v) => v.preparing !== c.source);
       if (!c.source.hp) return false;
       if (c.due > g.now) return true;
       this.release(c);

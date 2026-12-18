@@ -16,6 +16,11 @@ export function anchor(x: number, y: number) {
     labelY: top - 71,
   };
 }
+// 以世界格排序，横向只占一个行距以内，避免镜头裁剪、精灵复用改变顺序。
+export function depth(col: number, row: number, width: number) {
+  return (row + 1) * 40 - (col * 32) / width;
+}
+
 export function nicknameWidth(text: string) {
   // 005d301d 以 GBK 字节数乘 3 作半宽。
   return [...text].reduce((n, c) => n + (c.charCodeAt(0) < 128 ? 3 : 6), 0);

@@ -2,6 +2,7 @@ import { config as cfg } from "./config.ts";
 import { cues } from "./cues.ts";
 import {
   type Board,
+  allows,
   entranceIds,
   TILE,
   directions,
@@ -104,28 +105,42 @@ export class Game {
       y = this.board.y(i) - oy;
     return x >= 0 && x < w && y >= 0 && y < h;
   }
-  // 一次性特效保留完整时间轴，例如 zuhe2 的第五轨结束于 2115 ms，施法只需 1000 ms。
+  // 005f83d0 退出准备状态时销毁该阶段的动画和提示格。
   effectTimings: Record<string, { duration: number; loop: boolean }> = {};
   visualTime(name: string | 0, active: number) {
     const fx = this.effectTimings[name];
-    return fx && !fx.loop ? fx.duration : active || fx?.duration || 0;
+    if (!active) return fx?.duration ?? 0;
+    return fx && !fx.loop ? Math.min(active, fx.duration) : active;
   }
   spells = new Spells(this);
   items: Item[] = [];
   bag = cfg.slots.map((s) => s.count);
   cooldown = cfg.slots.map(() => 0);
-  power = 0;
-  extra = 0;
-  powerBonus = 0;
-  extraCount = 0;
+  // 005ba3cb 每次放泡重置计时，005b9f1c 超过间隔后逐个恢复。
+  spent = 0;
+  resumeElapsed = 0;
+  get resumeMs() {
+    const seconds =
+      cfg.player.BombResumeSpeed -
+      this.spells.bonus(this.player, "BombResumeSpeed") * 0.01;
+    return Math.max(0, Math.round(seconds * 1000));
+  }
+  get available() {
+    return Math.max(0, this.capacity - this.spent);
+  }
   get range() {
     return cfg.player.range;
   }
   get damagePower() {
-    return rules.damage + (this.power > this.now ? this.powerBonus : 0);
+    return Math.max(
+      0,
+      rules.damage +
+        this.spells.bonus(this.player, "PVEBombPower") +
+        this.spells.bonus(this.player, "BombPowerDel"),
+    );
   }
   get capacity() {
-    return cfg.player.capacity + (this.extra > this.now ? this.extraCount : 0);
+    return cfg.player.capacity + this.spells.bonus(this.player, "BombCountDel");
   }
   shield = 0;
   now = 0;
@@ -365,10 +380,13 @@ export class Game {
       this.opening ||
       this.status !== "playing" ||
       this.player.busy > this.now ||
-      this.bombs.size >= this.capacity ||
+      this.spells.blocked(this.player, "CanUseBombKey") ||
+      !this.available ||
       this.bombs.has(i)
     )
       return false;
+    this.spent++;
+    this.resumeElapsed = 0;
     this.bombs.set(i, {
       index: i,
       due: this.now + cfg.fuseMs,
@@ -388,12 +406,14 @@ export class Game {
     if (
       this.opening ||
       this.status !== "playing" ||
+      this.spells.blocked(this.player, "CanUseItemKey") ||
       !this.bag[k] ||
       this.cooldown[k] > this.now
     )
       return false;
     const p = this.player;
     const skill = this.battle.abilities[cfg.slots[k].icon];
+    if (!skill || (skill.modifiers.Relive && p.hp)) return false;
     if (skill.modifiers.HP > 0 && p.hp >= p.max) {
       this.message("体力已满");
       return false;
@@ -408,7 +428,7 @@ export class Game {
     this.spells.cast(p, skill, index);
     this.bag[k]--;
     this.cooldown[k] = this.now + skill.interval;
-    this.message(cfg.slots[k].tip);
+    this.message(cfg.slots[k].tip || cfg.slots[k].name);
     return true;
   }
   // 00606f28 / 005e5858 每条射线独立入格，不能用贴图方向去重。
@@ -491,12 +511,18 @@ export class Game {
       seen.add(bomb.index);
       this.blasts++;
       this.flame(bomb.index, 1, bomb.power);
+      const center = this.board.covers[bomb.index]?.piece;
+      if (center && center.life > 0) broken.add(center);
       for (let d = 0; d < 4; d++) {
         const ray: number[] = [];
         let i = bomb.index;
         for (let step = 0; step < this.range; step++) {
+          if (!this.board.fireExit(i, d)) break;
           i = this.board.next(i, d);
           if (i < 0) break;
+          const cover = this.board.covers[i];
+          if (cover && !allows(cover.attr, d, true)) break;
+          if (cover && cover.piece.life > 0) broken.add(cover.piece);
           const piece = this.board.cell(i)?.piece;
           if (piece?.dying) break;
           if (piece && piece.life > 0) {
@@ -525,12 +551,15 @@ export class Game {
     this.sound(cues.explode);
     for (const a of [this.player, ...this.enemies])
       if (a.hp && a.hit <= this.now) this.damage(a, this.blastDamage(a));
-    for (const piece of broken)
-      if (--piece.life === 0) {
-        const index = piece.index;
-        piece.dying = true;
-        this.effects.push({ index, start: this.now, piece });
-      }
+    for (const piece of broken) this.breakPiece(piece);
+  }
+  breakPiece(piece: Piece) {
+    if (piece.life > 0 && --piece.life === 0) {
+      const index = piece.index;
+      piece.dying = true;
+      this.board.removeCover(piece);
+      this.effects.push({ index, start: this.now, piece });
+    }
   }
   // 005ef2cf / 005eee71 状态 2 完成后才解除占格并交付掉落。
   updateDestruction() {
@@ -682,6 +711,13 @@ export class Game {
       return;
     }
     this.now += STEP;
+    if (this.spent) {
+      if (this.resumeElapsed > this.resumeMs) {
+        this.spent--;
+        this.resumeElapsed = 0;
+      }
+      this.resumeElapsed += STEP;
+    }
     this.updateDestruction();
     const previous = this.index(this.player);
     this.move(dir);
