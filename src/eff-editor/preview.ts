@@ -17,18 +17,13 @@ export const input = (id: string) => byId<HTMLInputElement>(id);
 export async function preview(library: Library) {
   const stage = byId("stage");
   const app = new Application();
-  const image = new Image();
-  image.src = "./atlas/magic/default.png";
-  await Promise.all([
-    image.decode(),
-    app.init({
-      resizeTo: stage,
-      background: input("bg").value,
-      autoDensity: true,
-      resolution: Math.min(2, devicePixelRatio),
-      preference: "webgl",
-    }),
-  ]);
+  await app.init({
+    resizeTo: stage,
+    background: input("bg").value,
+    autoDensity: true,
+    resolution: Math.min(2, devicePixelRatio),
+    preference: "webgl",
+  });
   stage.prepend(app.canvas);
   // Composite additive sprites over an opaque surface, including the grid.
   const grid = app.stage.addChild(new Graphics());
@@ -47,7 +42,6 @@ export async function preview(library: Library) {
     for (let y = 0; y < height; y += 8) grid.rect(cx, y, 1, 4);
     grid.fill({ color: 0x8b87b6, alpha: 0.28 });
   }
-  const source = Texture.from(image).source;
   const textures = new Map<Rect, Texture>();
   const sprites: Sprite[] = [];
   function thumbnail(id: number, size: number) {
@@ -66,7 +60,7 @@ export async function preview(library: Library) {
     canvas
       .getContext("2d")!
       .drawImage(
-        image,
+        library.images[id],
         x,
         y,
         w,
@@ -178,7 +172,10 @@ export async function preview(library: Library) {
       if (!textures.has(rect))
         textures.set(
           rect,
-          new Texture({ source, frame: new Rectangle(x, y, w, h) }),
+          new Texture({
+            source: Texture.from(library.images[id]).source,
+            frame: new Rectangle(x, y, w, h),
+          }),
         );
       if (used === sprites.length) sprites.push(world.addChild(new Sprite()));
       const sprite = sprites[used++];

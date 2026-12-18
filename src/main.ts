@@ -14,11 +14,9 @@ function el<T extends HTMLElement = HTMLElement>(id: string) {
 
 async function start() {
   const view = new View();
-  const bytes = async (path: string) =>
-    new Uint8Array(await (await file(path)).arrayBuffer());
   const [raw, properties, battle] = await Promise.all([
-    bytes("level/" + config.map),
-    bytes("object/mapElem/mapElem.prop"),
+    file("level/" + config.map).then((r) => r.text()),
+    file("object/mapElem/mapElem.json").then((r) => r.text()),
     view.init(),
   ]);
   const map = readMap(raw),

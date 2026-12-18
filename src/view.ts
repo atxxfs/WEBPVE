@@ -1,8 +1,8 @@
 import { Application, Container, Rectangle, Sprite, Texture } from "pixi.js";
 
-import { config } from "./config.ts";
+import { config, levelDir } from "./config.ts";
 import type { SoundBank } from "./cues.ts";
-import { readEffect } from "./effect.ts";
+import { readEffect, type Effect as EffectData } from "./effect.ts";
 import { type Game, READY_MS, DESTRUCTION_MS } from "./game.ts";
 import { TILE, directions, type Piece } from "./map.ts";
 import { anchor } from "./placement.ts";
@@ -33,9 +33,9 @@ export class View {
   left = 0;
   top = 0;
   async init() {
-    this.image.src = url("cache/atlas.png");
+    this.image.src = url(levelDir + "altas.png");
     const [manifest] = await Promise.all([
-      file("cache/frames.json").then((r) => r.json()),
+      file(levelDir + "frames.json").then((r) => r.json()),
       this.image.decode(),
       this.app.init({
         width: WIDTH,
@@ -47,10 +47,10 @@ export class View {
     ]);
     if (manifest.map !== config.map)
       throw Error("地图已更换，请重新运行 npm run dev");
-    for (const [name, text] of Object.entries(
-      manifest.effects as Record<string, string>,
+    for (const [name, data] of Object.entries(
+      manifest.effects as Record<string, EffectData>,
     ))
-      this.fx[name] = readEffect(text);
+      this.fx[name] = readEffect(data);
     this.sounds = manifest.sounds;
     const source = Texture.from(this.image).source;
     source.scaleMode = "nearest";
@@ -153,8 +153,8 @@ export class View {
       const { info, index, layer } = piece;
       const x = sx(index) - info.dx,
         y = sy(index) - info.dy;
-      // 006141f9 / 0061423f 使用 Entrance_Enter.eff，00582d20 按 IMG 帧数结束。
-      const enterInterval = this.fx["Entrance_Enter.eff"].interval;
+      // 006141f9 / 0061423f 使用 Entrance_Enter.json，00582d20 按 IMG 帧数结束。
+      const enterInterval = this.fx["Entrance_Enter.json"].interval;
       const trigger = "trigger" + info.id;
       const elapsed = now - (piece.enteredAt ?? -Infinity);
       const active =
@@ -162,7 +162,7 @@ export class View {
         elapsed < (this.frames[trigger]?.length ?? 0) * enterInterval;
       const interval = active
         ? enterInterval
-        : this.fx["default_MapElement.eff"].interval;
+        : this.fx["default_MapElement.json"].interval;
       const name =
         age !== undefined
           ? "die" + info.id
@@ -178,7 +178,7 @@ export class View {
         y + list[0].tex.height < this.top - 8
       )
         return;
-      // FUN_005ef283 / 005ef2cf，共用 default_MapElement.eff，销毁状态计时 500。
+      // FUN_005ef283 / 005ef2cf，共用 default_MapElement.json，销毁状态计时 500。
       if (
         age !== undefined &&
         (age >= DESTRUCTION_MS || age >= list.length * interval)
@@ -286,7 +286,7 @@ export class View {
       }
       if (isPlayer && a.hp)
         this.effect(
-          "playerArrow.eff",
+          "playerArrow.json",
           g.introMs + now,
           pos.arrowX,
           pos.arrowY,
@@ -298,7 +298,7 @@ export class View {
     if (g.opening) {
       const pos = anchor(p.x, p.y);
       this.effect(
-        "flash2.eff",
+        "flash2.json",
         g.introMs,
         pos.x,
         pos.y,
@@ -306,7 +306,7 @@ export class View {
       );
       if (g.introMs <= READY_MS)
         this.effect(
-          "ready.eff",
+          "ready.json",
           g.introMs,
           this.left + 320,
           this.top + 280,

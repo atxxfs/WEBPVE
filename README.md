@@ -2,9 +2,9 @@
 
 在本目录用 Node 24.5 执行 `npm ci` 和 `npm run dev`，访问 [本机游戏](http://localhost:8080/)。`npm test` 运行逻辑测试。`npm run build` 重新打包资源，执行 lint、类型检查并生成 dist，可用 `npm run preview` 预览。浏览器需要 HTTP 服务。项目直接使用 public 内的配置和素材，可将整个 webpve 目录独立复制运行。
 
-## EFF 特效编辑器
+## JSON 特效编辑器
 
-执行 `npm run dev` 后访问 [特效编辑器](http://127.0.0.1:8080/eff_editor.html)。独立页面支持 v9 格式，文件下拉框列出 `public/effect` 中的特效。新建时选择首个素材，上传文件由浏览器直接读取，下载只生成本地副本。开发和构建前会自动运行 `npm run pack:magic`，从 `public/data/object.idx` 和 `object.pkg` 生成 `public/atlas/magic/default.png` 及带帧偏移和文件清单的 `default.json`。
+执行 `npm run dev` 后访问 [特效编辑器](http://127.0.0.1:8080/eff_editor.html)。独立页面支持 v9 格式，文件下拉框列出 `public/effect` 中的特效。新建时选择首个素材，上传文件由浏览器直接读取，下载只生成本地副本。Vite 启动或构建时扫描素材和特效文件名。编辑器直接读取 public/object/magic 下每个素材的 PNG 和 JSON，支持导入、预览和下载 v9 JSON。新增文件后请重启开发服务。
 
 - 拖动左侧图层改变文件顺序。层级值越小越靠前，同层级时列表靠下的图层覆盖上方图层。眼睛只控制预览。
 - 点击节点会暂停并定位。新增节点默认取当前时刻的插值，时间已占用时自动选取可用时间。修改时间后按回车或移开焦点自动排序。Z 坐标保留在文件中，二维预览使用 X 和 Y。
@@ -12,14 +12,14 @@
 
 ## 角色、爆炸和施法校准
 
-浏览器测试画面使用固定位置和时间，便于比较。第 16 关临时选用 5 号角色，项目默认设置仍为第 20 关的 4 号角色。
+浏览器测试画面使用固定位置和时间，便于比较。第 16 关临时选用 5 号角色，项目当前设置为第 22 关的 4 号角色。
 
 [人物与阴影](docs/pve16-alignment.png) · [爆炸后 20、120、480 ms](docs/pve20-flame-phases.png) · [F8 名牌](docs/pve20-nameplate.png) · [进入草丛](docs/pve23-cover.png)
 
-- 005eee71 以 (+8,+21) 绘制地图，005b514e 以 (+10,+30) 绘制角色与光圈，00425ca0 把部件移到 (-50,-84)。[placement.ts](src/placement.ts) 统一换算头标、文字及阴影的相对坐标。脚底阴影来自 misc131_stand.img。
+- 005eee71 以 (+8,+21) 绘制地图，005b514e 以 (+10,+30) 绘制角色与光圈，00425ca0 把部件移到 (-50,-84)。[placement.ts](src/placement.ts) 统一换算头标、文字及阴影的相对坐标。脚底阴影来自 misc131_stand.png。
 - 005d2f2b 和 005d301d 使用 misc171_stand.img，敌对 NPC 名称为黄色，黑色投影向右下偏 1 像素，字号 12，按 GBK 字节数居中。字族沿用宋体，绘制调用未直接给出字体名。005d2e80 控制显示标志，浏览器按 F8 切换。
 - 00606f28 每段火焰分别设置爆心、目标格和图案。005f6f5d、005f70fa 以剩余像素距离加 320 后的平方乘时间增量及 0.00001、0.000002 推进，剩余不足 100 ms 时转为收回。按客户端 ftol 逐步截断世界坐标，逻辑伤害仍按爆炸瞬间的格子结算。
-- 005ef2cf、005eee71 进入销毁状态后计时 500 ms，移除前继续阻挡移动与新射线。进入顶层遮蔽物时隐藏人物、阴影和糖泡。第 23 关 16104、16112、16114 使用各自的 trigger 帧，005f532d 的注册表 007a3848 将这三种物体映射到 CMEEntrance。0060d431 分发事件 4，006142c5 切换至状态 5，006141f9、0061423f 使用 Entrance_Enter.eff，00582d20 按 100 ms 间隔播放一遍 IMG 帧。
+- 005ef2cf、005eee71 进入销毁状态后计时 500 ms，移除前继续阻挡移动与新射线。进入顶层遮蔽物时隐藏人物、阴影和糖泡。第 23 关 16104、16112、16114 使用各自的 trigger 帧，005f532d 的注册表 007a3848 将这三种物体映射到 CMEEntrance。0060d431 分发事件 4，006142c5 切换至状态 5，006141f9、0061423f 使用 Entrance_Enter.json，00582d20 按 100 ms 间隔播放一遍 IMG 帧。
 - 005f842d、005f827b 对齐施法者，005f8624 在准备阶段限制操作。005f7cc5 按 Tier 和使用者读取上次释放时间，005f8139 在准备完成时写入。黑巫师的 21075 和 21077 共用 Tier 102，21076 属于 Tier 1。技能按原表顺序选择。第 20 关追击测试中，黑巫师先在同一格释放 21075、21076、21075，移动后释放 21075，目标换位后再次移动并开始下一轮。若已追到目标格或无路可走，冷却期间可能原地等待。单机按 10 ms 更新，网络通知时序未模拟。
 
 ## 操作和配置
@@ -29,48 +29,41 @@
 - 进入当前战区后，清空敌人才可离开。依次清完各战区后前往出口，第 20 关有两区，出口在第 9 列第 0 行，第 16 关在第 39 列第 27 行，第 17 关在第 39 列第 32 行，坐标从 0 起算。
 - 右下角仓库显示本局背包。离开后可重新进入，离线版没有账号仓库和联网大厅。
 
-编辑 [src/config.ts](src/config.ts)。更换地图、角色、等级或道具后重启开发服务或重新构建。当前地图为 `pve20_4.map`，也可切换到 `pve16_4.map`、`pve17_4.map`。
+编辑 [src/config.ts](src/config.ts)。更换地图、角色、等级或道具后重启开发服务或重新构建。当前地图为 `pve22_4.json`，也可切换到 `pve16_4.json`、`pve17_4.json`。
 
 | 字段 | 含义 |
 |---|---|
-| player.image | 1 读取 object/player/player1.ini，按 player_z.ini 合成 10101 等部件 |
+| player.image | 1 读取 object/player/player1.json，按 player_z.json 合成 10101 等部件 |
 | player.nickname、level、hp、speed | 昵称、徽章等级、最大体力和每秒像素，40 像素一格。玩家数值沿用显式配置，等级表保留在 battle.levels |
 | player.spawn、capacity、range、fuseMs | 出生点序号从 0 起算，糖泡上限、爆炸格数、引爆毫秒。fuseMs 位于顶层 |
-| slots | 从左到右绑定 1 至 7，icon 为 errorPPP.ini 的道具 ID。新效果需在 src/skills.ts 实现对应字段 |
-| rules | 离线伤害、免伤时间、掉落概率、速度换算、爆炸时长。hitEffect 默认 flash2.eff 金色光圈，可改为 baohuzhao.eff 球形罩 |
+| slots | 从左到右绑定 1 至 7，icon 为 errorPPP.json 的道具 ID。新效果需在 src/skills.ts 实现对应字段 |
+| rules | 离线伤害、免伤时间、掉落概率、速度换算、爆炸时长。hitEffect 默认 flash2.json 金色光圈，可改为 baohuzhao.json 球形罩 |
 
 ## 本轮客户端核对
 
 [第 18 关管道实测画面](docs/pve18-pipe.png)
 
 * NPC 使用 005bae70、005bb1e1、005bb686、005bb9f1 选邻格并消耗路径，进入邻格可重新选方向。005bb7f6 检查糖泡及目标，005bb33a 在路径不可用时返回方向 9。追踪时按需求对齐转弯。005bb932 实际使用格内 10 至 30 像素的窗口，未证明原版每一步都精确经过格心。
-* 005d2f2b、005d2f96 在客户端坐标 (+10,-44) 使用 playerArrow.eff 的 magic0128 和 magic0127。第 18 关顶层 17105 至 17114 由 GridAttr 控制遮蔽和进出。入管侧移居中为新增行为。
+* 005d2f2b、005d2f96 在客户端坐标 (+10,-44) 使用 playerArrow.json 的 magic0128 和 magic0127。第 18 关顶层 17105 至 17114 由 GridAttr 控制遮蔽和进出。入管侧移居中为新增行为。
 * 005f96cd、005f9dc9 在释放时筛选目标，005fa260、005fc5c7 计算范围，005fad25 创建动画。005eb147 读取 Delay，005f9ba1 复制到 +0x10，005f95bb 到期后调用 005fa2ac。21064 准备 1000 ms，火球开始下落即确定目标，再等 600 ms 扣血。重复减速沿用单个减速值并刷新时间。005a8f29 的底层速度增量可相加，未确认不同减速来源的完整互斥条件。
 * gameUI.dll 1002b42f 读取 uiGame.py 的 framescheme，10004321 处理按键，1002a16b 选择按下、悬浮、正常、禁用四组帧。
-* 第 23 关 battlefield_map1623.dat 引用了 errorPPP.ini 缺少的 21102 和 21105。保留原技能表条目，在构建时警告，运行时跳过这两项。补齐同版本 errorPPP.ini 和 GameCFG.ini 后重新构建即可。
+* 第 23 关 battlefield_map1623.json 引用了 errorPPP.json 缺少的 21102 和 21105。保留原技能表条目，在构建时警告，运行时跳过这两项。补齐同版本 errorPPP.json 后重新构建即可。
 
 第 20 关的多格物体仅记录左上锚点，延伸位置为零，按 mapElem.prop 展开。第 16、17 关仍校验负标记。
 
-* 首次点击或按键允许浏览器开启声音。005c87b0 在 (320,280) 播放 ready.eff 与 ReadyGo.wav，计时超过 2000 ms 隐藏动画，超过 3000 ms 开始操作和生成 NPC。开场使用 flash2.eff 金色光环。
-* map/mapDesc.py 提供配乐。第 20 关使用 mine.ogg，第 16、17 关使用 field.ogg。00610ba0 放泡为 X09_01.wav，00606f28 每次爆炸通知为 X10_01.wav，00606606 的死亡分支分别为玩家 X12_01.wav 与 NPC X35_01.wav。技能按 errorPPP.ini 中 SoundRes、SceneSoundRes、AffectSoundRes 分阶段播放。没有填音频的阶段保持静音。20034 的 sound/jujue.wav 本地缺失。M 控制全部声音。
+* 首次点击或按键允许浏览器开启声音。005c87b0 在 (320,280) 播放 ready.json 与 ReadyGo.wav，计时超过 2000 ms 隐藏动画，超过 3000 ms 开始操作和生成 NPC。开场使用 flash2.json 金色光环。
+* 地图 JSON 提供配乐。第 20 关使用 mine.ogg，第 16、17 关使用 field.ogg。00610ba0 放泡为 X09_01.wav，00606f28 每次爆炸通知为 X10_01.wav，00606606 的死亡分支分别为玩家 X12_01.wav 与 NPC X35_01.wav。技能按 errorPPP.json 中 SoundRes、SceneSoundRes、AffectSoundRes 分阶段播放。没有填音频的阶段保持静音。20034 的 sound/jujue.wav 本地缺失。M 控制全部声音。
 * 00606f28 将中心和每条射线的力量独立加入格子。005f6ec1 与 005f6ef3 将火焰寿命初始化为 500 ms。00607899 和 00607ddc 在爆炸批次后检测角色中心及水平、垂直各偏移 3 像素的四个角，至少四点覆盖才尝试命中。00607a23 把中心格仍存活的火焰力量相加，取无符号 16 位，NPC 防御在求和之后只扣一次。005ad175 检查免伤状态。单纯走进残火不会持续扣血。后续爆炸可以使尚未免伤的目标吃到前一批残火。已命中的 NPC 有 3000 ms 免伤。死亡时移除 NPC 和扣血文字。
 * 005b7d1b 使用前沿两端各 19 像素检查碰撞，005cfc10 在被阻挡时检查侧格和斜前格。滑动保留原朝向。005f3810 经 005f47a9 的模式 0xc、00608f40 和虚表 007a429c 的偏移 0x2c 定位到 00608f56，边缘容差为 6 像素。005f3810 在尝试越出当前战区时遍历整个区域创建 0xff 号红网，005f6ec1 使用第 6 类素材 object/flame/flame255_stand，伤害为 0。
 * 00487360 初始化帧间隔为 300 ms，糖泡通过 005c4893 和 0042a680 累加时间。角色的 00425d60、00426010 和 00425f10 会把动作间隔设为 200 ms，00425020 在动作 4 时将时间增量翻倍，004262f0 推进帧。行走每帧 100 ms，待机每帧 200 ms，糖泡每帧 300 ms。各自可在 src/config.ts 调节。
 
 离线实现将同一 10 ms 步中的引爆合为一个批次，火焰按 005f6ef3 在剩余时间小于 0 时移除。原客户端由通知分批，服务端时间、所有虚函数覆盖值和实际帧顺序尚未用原版回放校准。
 
-## 配置解码与战区
+## 关卡与战区
 
-[tools/battle.mjs](tools/battle.mjs) 对照 QQTSection.dll 的 FUN_1001abac、1001a749、1001a3fc 及 Client.exe 的 005e7320、005e7a33、00602f9b。末字节先与首字节异或，再从倒数第二字节向前逐字节与恢复后的下一字节异或，解压 zlib 并按 GBK 读取 XML。按 config/GameCFG.ini 检查原文长度。第 16、17 关长度分别为 11091、11608 字节。现有 49 份战场文件都能解压，1650 文件的 2404 字节与声明 2403 相差一字节，读取时对此文件单独校验结尾。
+地图 JSON 的 'battle' 字段指定 public/config 下的战场文件名。可修改文件名以复用另一关的 NPC 序列，null 表示没有战场配置。第 47 关的原始资料未提供战场。地图的 'music' 字段指定配乐。技能、道具和冷却时间在 errorPPP.json，等级 0 至 30 的数值在 pvedata.json。
 
-可直接查看原文或完整阵容，不用运行游戏。
-
-```powershell
-node --input-type=module -e "import {loadXml} from './tools/battle.mjs'; console.log(loadXml('battlefield_map1616.dat'))"
-node --input-type=module -e "import {loadBattle} from './tools/battle.mjs'; console.dir(loadBattle('pve17_4.map').actors,{depth:null})"
-```
-
-config/Continue.ini 第四组包含 1616、1617。按 XML 顺序区分重复的 NPCID，记录每个 NPC 的形象、名称、出生点、独立边界、视野、HP、防御、速度、策略、仇恨门限和技能。技能数量为各 NPC 的技能条目总数。
+按 actors 数组顺序区分重复的 NPCID，记录每个 NPC 的形象、名称、出生点、独立边界、视野、HP、防御、速度、策略、仇恨门限和技能。技能数量为各 NPC 的技能条目总数。
 
 | 地图 | 各区出生数 | 形象 ID | 技能数 | 技能 ID |
 |---|---|---|---:|---|
@@ -89,21 +82,21 @@ config/Continue.ini 第四组包含 1616、1617。按 XML 顺序区分重复的 
 | [map.ts](src/map.ts) | v4 地图三层和五组坐标表，mapElem.prop v2。005eee22、005eecaf、005ef1aa、005ef20f 对应耐久、多格索引、玩家与火焰方向掩码。碰撞合并中层与顶层遮蔽格 |
 | [game.ts](src/game.ts) | 006162f6、005e80b9、005e818f、005fcfd3 选择当前战区尚未生成的 NPC，并换算格中心。005b7c16 约束区内移动。005b8ecc、005e8279、005e801b 推进战区。005e823c 和 00615d81 检查是否已全部生成及出口坐标 |
 | [npc.ts](src/npc.ts) | 00616143、005bad0c、005bad90 先检查边界，再将两轴距离分别整除 40 与 View 比较。005bbbff、005bc67a、005bade5 更新仇恨、战斗计时与策略。005bb686 随机邻格。005bb33a、005bb7f6 追踪并校验路径。005f10d3、005f125b、005f1410、005f14f0 搜索最多展开 500 次 |
-| [skills.ts](src/skills.ts) | 005bbafa、005bbd73 至 005bbe9f、005bbeea、005bc02e、005bbb23 对应战斗状态、时间、HP、仇恨过滤、选择及定点施法。errorPPP.ini 提供初始等待、Tier 冷却、准备、陷阱、释放、命中、延迟、持续与重复次数。实现第 16、17、20 关所用技能及当前配置中的道具 |
-| [effect.ts](src/effect.ts)、[view.ts](src/view.ts) | 读取 v9 多轨 .eff，按轨道采样起止时间、帧间隔、位置、旋转、比例、颜色、透明度、混合和层级。保留 zuhe2.eff 的 2115 ms 完整轨道。火焰按右、上、左、下依次选 flame2 至 5 中段、6 至 9 末端，1 用于中心。遇阻提前收口 |
+| [skills.ts](src/skills.ts) | 005bbafa、005bbd73 至 005bbe9f、005bbeea、005bc02e、005bbb23 对应战斗状态、时间、HP、仇恨过滤、选择及定点施法。errorPPP.json 提供初始等待、Tier 冷却、准备、陷阱、释放、命中、延迟、持续与重复次数。实现第 16、17、20 关所用技能及当前配置中的道具 |
+| [effect.ts](src/effect.ts)、[view.ts](src/view.ts) | 读取 v9 多轨 .json，按轨道采样起止时间、帧间隔、位置、旋转、比例、颜色、透明度、混合和层级。保留 zuhe2.json 的 2115 ms 完整轨道。火焰按右、上、左、下依次选 flame2 至 5 中段、6 至 9 末端，1 用于中心。遇阻提前收口 |
 | [hud.ts](src/hud.ts) | _code/res/uiRes/uiGame.py 第 608 至 725、897 至 1014 行，uiMain.py、levelCFG.py。按 800×600 布置头像、生命、等级徽章、昵称、计时、七格道具、遮罩和按钮。按钮正常、悬停、按下、禁用对应帧 3、2、0、1。005ac606 与 005abe96 给出红色 HP-%d、12 像素、偏移 (-5,-60)、900 ms |
 | [input.ts](src/input.ts) | 0048e000 读取方向、putBomb、useItem0..6 键位。按最后按下优先切换，10 ms 逻辑步内短按也保留一步。玩家换向不回正，NPC 仍沿格子寻路 |
 
 ## 资源效率
 
-[tools/images.mjs](tools/images.mjs) 优先读取 public/object 下独立 IMG，否则从 public/data/object.idx 定位 object.pkg 并按需解压 DIMG。角色配方在 object/player，属性表在 object/mapElem，独立图标在 object/icon 和 object/number。public/level 存放地图和 mapDesc.py，public/config 存放关卡、道具和等级配置，effect、music、sound 分别保存特效、音乐和音效。
+每个图像资源使用同名 PNG 和 JSON。frames 中每项依次是 [x, y, width, height, dx, dy]，前四项指定图集矩形，后两项是绘制偏移。使用 Python 3 和 Pillow，执行 python tools/convert_img.py 目录路径 可递归转换 IMG。脚本会跳过已有输出并报告冲突，在回读验证成功后删除对应源文件。
 
-[tools/pack.mjs](tools/pack.mjs) 输出 public/cache/atlas.png 和 frames.json。以角色 4 为例，第 20 关使用 113 个 IMG 生成 493 帧，图集大小 2998021 字节。浏览器仅加载图集、清单、地图、属性和关卡音频。构建 dist 只发布运行时所需文件。
+npm run dev 和 npm run build 都会按 src/config.ts 重新生成 public/config/{地图名}/frames.json 和 altas.png。地图名不含 .json 后缀。修改资源后重新打包即可。dist 包含所选关卡资源和编辑器所需的独立素材。
 
 ## 一致性边界与所需资料
 
 - 配置、出生点、技能表及 UI 坐标已有本地依据。gameUI、Core、GFX、GFXOld 的导出用于核对组件桥接和渲染路径。当前没有证据表明还缺某个指定 DLL 才能解码这两关。
 - 单人仇恨初值、NPC 速度换算及思考频率、Harm 接触伤害、状态叠加冲突和掉落采用离线规则。玩家输入优先级与碰撞手感按需求实现。尚未对原客户端逐帧校准。
-- 005b5202、005b5244 能确认 flash2.eff 的创建和更新。005af4d7 可见另一种护罩。原版扣血到调用光圈的完整路径未证实，当前按免伤期显示金色光圈。宋体由系统提供，浏览器光栅化、混合和节点遮挡可能与原渲染器有差异。火焰图序按实际图像判别。
+- 005b5202、005b5244 能确认 flash2.json 的创建和更新。005af4d7 可见另一种护罩。原版扣血到调用光圈的完整路径未证实，当前按免伤期显示金色光圈。宋体由系统提供，浏览器光栅化、混合和节点遮挡可能与原渲染器有差异。火焰图序按实际图像判别。
 - 离线用清场后踏入出口代替服务器切关确认，未模拟多人、原版联网仓库和大厅。要校准这些部分，最有用的是同版本第 16、17 关带时间的输入与战斗回放、受伤和爆炸逐帧画面，以及战斗结算和道具命中相关的完整代码或事件记录。
-- 其他关卡没有逐关验证。当前 errorPPP.ini 缺少其他战场引用的 21092、21099 至 21107，需相匹配的技能表。第 1 关可打包，资源包没有 player33.ini 引用的 cladorn13301，已跳过该装饰。其他地图仍可能因多格物体属性不一致或缺资源而中止，缺失技能会报告并跳过，不生成替代技能。
+- 其他关卡没有逐关验证。当前 errorPPP.json 缺少其他战场引用的 21092、21099 至 21107，需相匹配的技能表。第 1 关可打包，资源包没有 player33.json 引用的 cladorn13301，已跳过该装饰。其他地图仍可能因多格物体属性不一致或缺资源而中止，缺失技能会报告并跳过，不生成替代技能。

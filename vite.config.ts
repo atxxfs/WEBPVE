@@ -1,12 +1,19 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { defineConfig } from "vite";
 
-// https://vite.dev/config/
+import { levelDir } from "./src/config.ts";
+
+const magic = readdirSync("public/object/magic")
+  .filter((f) => /^magic\d+\.json$/i.test(f))
+  .map((f) => f.slice(0, -5));
+const effects = readdirSync("public/effect")
+  .filter((f) => /\.json$/i.test(f))
+  .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 export default defineConfig({
   // Relative URLs so the build works from any folder, e.g. GitHub Pages
   base: "./",
-  // 只发布关卡和编辑器清单中的文件，避免复制整份 object.pkg 和编译期配置。
+  define: { __EDITOR_FILES__: JSON.stringify({ magic, effects }) },
   build: {
     copyPublicDir: false,
     rolldownOptions: { input: ["index.html", "eff_editor.html"] },
@@ -16,20 +23,19 @@ export default defineConfig({
       name: "webpve-level",
       apply: "build",
       generateBundle() {
-        const magic = JSON.parse(
-          readFileSync("public/atlas/magic/default.json", "utf8"),
-        );
         const manifest = JSON.parse(
-          readFileSync("public/cache/frames.json", "utf8"),
+          readFileSync("public/" + levelDir + "frames.json", "utf8"),
         );
         for (const fileName of new Set([
-          "atlas/magic/default.json",
-          "atlas/magic/default.png",
-          ...magic.effects.map((file: string) => "effect/" + file),
-          "cache/frames.json",
-          "cache/atlas.png",
+          ...magic.flatMap((name) => [
+            "object/magic/" + name + ".json",
+            "object/magic/" + name + ".png",
+          ]),
+          ...effects.map((file) => "effect/" + file),
+          levelDir + "frames.json",
+          levelDir + "altas.png",
           "level/" + manifest.map,
-          "object/mapElem/mapElem.prop",
+          "object/mapElem/mapElem.json",
           ...Object.values<string>(manifest.sounds.files),
         ])) {
           this.emitFile({

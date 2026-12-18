@@ -32,85 +32,58 @@ export interface Cell {
   attr: number;
 }
 
-function reader(bytes: Uint8Array) {
-  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let offset = 0;
-  return {
-    int() {
-      const n = data.getInt32(offset, true);
-      offset += 4;
-      return n;
-    },
-    short() {
-      const n = data.getInt16(offset, true);
-      offset += 2;
-      return n;
-    },
-    remaining() {
-      return data.byteLength - offset;
-    },
-  };
-}
-
-// object/mapElem/mapElem.prop v2，字段对照同目录 mapElem.py。
-export function readProperties(bytes: Uint8Array) {
-  const r = reader(bytes);
-  if (r.int() !== 2) throw Error("地图属性版本不支持");
+export function readProperties(text: string) {
   const types = new Map<number, ElementInfo>();
-  for (let count = r.int(); count > 0; count--) {
-    const id = r.int(),
-      w = r.short(),
-      h = r.short(),
-      dx = r.short(),
-      dy = r.short(),
-      life = r.int();
-    r.int(); // Level
-    r.int(); // 特殊行为标记
-    if (w < 1 || h < 1 || w * h > r.remaining() / 4)
-      throw Error("地图属性尺寸错误 " + id);
-    const attrs = Array.from({ length: w * h }, r.int);
-    types.set(id, { id, w, h, dx, dy, life, attrs });
+  for (const item of JSON.parse(text) as ElementInfo[]) {
+    const { id, w, h, attrs } = item;
+    if (
+      !Number.isInteger(id) ||
+      types.has(id) ||
+      !Number.isInteger(w) ||
+      !Number.isInteger(h) ||
+      w < 1 ||
+      h < 1 ||
+      attrs.length !== w * h ||
+      !attrs.every(Number.isInteger)
+    )
+      throw Error("地图属性错误 " + id);
+    types.set(id, item);
   }
-  if (r.remaining()) throw Error("属性表未完整解析");
   return types;
 }
 
-export function readMap(bytes: Uint8Array) {
-  const r = reader(bytes);
-  if (r.int() !== 4 || r.int() !== 12) throw Error("仅支持 v4 探险地图");
-  const seats = r.int(),
-    width = r.int(),
-    height = r.int(),
-    size = width * height;
-  if (width < 1 || height < 1 || size > r.remaining() / 12)
-    throw Error("无效地图尺寸");
-  const layers = Array.from({ length: 3 }, () =>
-    Array.from({ length: size }, r.int),
-  );
-  const lists: number[][] = [];
-  while (r.remaining()) {
-    const count = r.int();
-    if (count < 0 || count > r.remaining() / 4) throw Error("地图坐标表损坏");
-    lists.push(
-      Array.from({ length: count }, () => {
-        const row = r.short(),
-          col = r.short();
-        if (row < 0 || row >= height || col < 0 || col >= width)
-          throw Error("地图坐标越界");
-        return row * width + col;
-      }),
-    );
-  }
-  if (!lists[2]?.length) throw Error("地图没有出生点");
-  return {
-    width,
-    height,
-    seats,
-    size,
-    layers,
-    breakables: lists[1],
-    spawns: lists[2],
-  };
+interface Level {
+  width: number;
+  height: number;
+  seats: number;
+  layers: number[][];
+  breakables: number[];
+  spawns: number[];
+}
+
+export function readMap(text: string) {
+  const data: Level = JSON.parse(text);
+  const { width, height, layers, breakables, spawns } = data;
+  const size = width * height;
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width < 1 ||
+    height < 1 ||
+    layers.length !== 3 ||
+    layers.some(
+      (layer) => layer.length !== size || !layer.every(Number.isInteger),
+    )
+  )
+    throw Error("地图尺寸或图层错误");
+  if (
+    !spawns.length ||
+    [...breakables, ...spawns].some(
+      (i) => !Number.isInteger(i) || i < 0 || i >= size,
+    )
+  )
+    throw Error("地图坐标错误");
+  return { ...data, size };
 }
 
 // FUN_005ef1aa / 005ef20f。方向 4 是任意方向，火焰分支也按原代码取低四位。
@@ -131,8 +104,6 @@ export class Board {
     types: Map<number, ElementInfo>,
   ) {
     this.map = map;
-    // pve20 等地图只存正锚点，延伸格为 0。带负标记的地图继续严格校验。
-    const anchorOnly = !map.layers[1].some((id) => id < 0);
     for (const layer of [2, 1, 0]) {
       const ids = map.layers[layer];
       ids.forEach((id, index) => {
@@ -153,11 +124,13 @@ export class Board {
         for (let y = 0; y < info.h; y++)
           for (let x = 0; x < info.w; x++) {
             const at = index + y * map.width + x;
+            // 同一张地图可能混用零值和负值延伸格，独立物体优先。
+            if (at !== index && ids[at] > 0) continue;
             if (
               this.x(index) + x >= map.width ||
               at >= map.size ||
               this.cells[at] ||
-              (Math.abs(ids[at]) !== id && !(anchorOnly && ids[at] === 0))
+              (ids[at] !== 0 && Math.abs(ids[at]) !== id)
             )
               throw Error("物体占格不一致 " + id + " @ " + at);
             this.cells[at] = { piece, attr: info.attrs[y * info.w + x] };
@@ -165,7 +138,11 @@ export class Board {
       });
     }
     map.layers[1].forEach((id, i) => {
-      if (id && !this.cells[i]) throw Error("缺少多格物体锚点 " + id);
+      if (!id || this.cells[i]) return;
+      // 部分旧图在属性表定义的底行下还有同编号的延伸格。
+      const above = this.cells[i - map.width];
+      if (above && above.piece.info.id === -id) this.cells[i] = above;
+      else throw Error("缺少多格物体锚点 " + id);
     });
   }
   at(x: number, y: number) {

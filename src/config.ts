@@ -1,8 +1,8 @@
 // 更换地图、造型或图标后重启 npm run dev，构建脚本只打包本关需要的资源。
 export const config = {
-  map: "pve20_4.map",
+  map: "pve22_4.json",
   player: {
-    image: 4,
+    image: 10,
     nickname: "永恒",
     level: 30,
     hp: 4500,
@@ -22,11 +22,11 @@ export const config = {
     bombFrameMs: 300,
     damage: 3000,
     invincibleMs: 3000,
-    hitEffect: "flash2.eff", // 金色光圈。可选 baohuzhao.eff 球形护罩。
-    dropChance: 0.24,
+    hitEffect: "flash2.json", // 金色光圈。可选 baohuzhao.json 球形护罩。
+    dropChance: 0,
     npcBaseSpeed: 60,
     speedPerPoint: 16,
-    contact: 300,
+    contact: 0,
   },
   slots: [
     { icon: 20044, name: "小体力药水", tip: "恢复 500 点体力", count: 10 },
@@ -37,3 +37,5 @@ export const config = {
     { icon: 20009, name: "减速陷阱", tip: "踩中后减速", count: 1 },
   ],
 };
+
+export const levelDir = "config/" + config.map.replace(/\.json$/, "") + "/";

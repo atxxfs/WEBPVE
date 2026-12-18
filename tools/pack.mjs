@@ -1,29 +1,25 @@
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { PNG } from "pngjs";
 
-import { config } from "../src/config.ts";
+import { config, levelDir } from "../src/config.ts";
 import { readEffect } from "../src/effect.ts";
 import { Board, entranceIds, readMap, readProperties } from "../src/map.ts";
 import { loadBattle } from "./battle.mjs";
 import { imageLibrary } from "./images.mjs";
 import { packSounds } from "./sounds.mjs";
+if (!/^pve\d+_\d+\.json$/i.test(config.map)) throw Error("无效关卡文件名");
 const root = resolve("public"),
-  out = resolve(
-    process.argv.includes("--check")
-      ? "node_modules/.cache/check-level"
-      : "public/cache",
-  );
+  out = resolve(root, levelDir);
 mkdirSync(out, { recursive: true });
 function asset(path) {
-  return readFileSync(resolve(root, path));
+  return readFileSync(resolve(root, path), "utf8");
 }
-if (!/^pve\d+_\d+\.map$/i.test(config.map)) throw Error("无效关卡文件名");
 const map = readMap(asset("level/" + config.map));
 const board = new Board(
   map,
-  readProperties(asset("object/mapElem/mapElem.prop")),
+  readProperties(asset("object/mapElem/mapElem.json")),
 );
 
 const battle = loadBattle(config.map, config.slots);
@@ -33,7 +29,7 @@ const { files, cache } = imageLibrary(root),
   frames = {},
   sprites = [];
 function add(name, list) {
-  if (!list.length) throw Error("未找到 IMG 帧 " + name);
+  if (!list.length) throw Error("未找到图像帧 " + name);
   frames[name] = list.map(({ img, dx, dy }) => {
     const rect = [0, 0, img.width, img.height, dx, dy];
     sprites.push({ img, rect });
@@ -56,19 +52,10 @@ for (const id of new Set(board.pieces.map((p) => p.info.id))) {
   }
 }
 
-function ini(file) {
-  const sections = {};
-  let section;
-  for (const line of readFileSync(
-    resolve(obj, "player", file + ".ini"),
-    "utf8",
-  ).split(/\r?\n/)) {
-    const header = line.match(/^\s*\[(\w+)\]/),
-      pair = line.match(/^\s*(\w+)\s*=\s*(\d+)/);
-    if (header) section = sections[header[1]] = {};
-    if (pair && section) section[pair[1]] = +pair[2];
-  }
-  return sections;
+function recipeFor(file) {
+  return JSON.parse(
+    readFileSync(resolve(obj, "player", file + ".json"), "utf8"),
+  );
 }
 function overlay(dst, { img, dx, dy }) {
   for (let y = 0; y < img.height; y++)
@@ -93,9 +80,9 @@ function overlay(dst, { img, dx, dy }) {
     }
 }
 
-const order = ini("player_z");
+const order = recipeFor("player_z");
 function actor(id) {
-  const recipe = ini("player" + id);
+  const recipe = recipeFor("player" + id);
   for (const action of ["stand", "walk"]) {
     const parts = Object.entries(recipe[action]).map(([part, num]) => ({
       part,
@@ -126,7 +113,7 @@ function actor(id) {
         const img = new PNG({ width: 100, height: 100 });
         for (const { part, paths } of parts) {
           if (part === "leg" && recipe[action].leg === 1) continue; // 独立的六帧光圈，不是方向帧
-          if (part === "cladorn" && !paths.length) continue; // player33.ini 的独立装饰在此资源包中缺失
+          if (part === "cladorn" && !paths.length) continue; // player33.json 的独立装饰在此资源包中缺失
           if (!paths.length || paths.length % 4)
             throw Error("缺少部件 " + part + " / " + id);
           const count = paths.length / 4;
@@ -161,26 +148,32 @@ for (const id of new Set([
 add("shadow", files("misc", "misc131_stand"));
 add("nameplate", files("misc", "misc171_stand"));
 const effects = {};
-const names = new Set([
-  "ready.eff",
-  "playerArrow.eff",
-  "baozha.eff",
-  "baohuzhao.eff",
-  "default_MapElement.eff",
-  "Entrance_Enter.eff",
-  "flash2.eff",
+const required = new Set([
+  "ready.json",
+  "playerArrow.json",
+  "baozha.json",
+  "baohuzhao.json",
+  "default_MapElement.json",
+  "Entrance_Enter.json",
+  "flash2.json",
+  config.rules.hitEffect,
 ]);
+const names = new Set(required);
 for (const skill of Object.values(battle.abilities)) {
   for (const state of [skill.prepare, skill.trigger, skill.trap]) {
     for (const v of Object.values(state))
-      if (typeof v === "string" && v.endsWith(".eff")) names.add(v);
+      if (typeof v === "string" && v.endsWith(".json")) names.add(v);
   }
 }
 for (const name of names) {
-  if (!/^[\w-]+\.eff$/i.test(name)) throw Error("特效文件名无效 " + name);
-  const text = readFileSync(resolve(root, "effect", name), "utf8");
-  effects[name] = text;
-  for (const { name: key } of readEffect(text).tracks) {
+  if (!/^[\w-]+\.json$/i.test(name)) throw Error("特效文件名无效 " + name);
+  const path = resolve(root, "effect", name);
+  if (!required.has(name) && !existsSync(path)) {
+    console.warn(config.map + " 缺少技能特效，跳过 " + name);
+    continue;
+  }
+  effects[name] = JSON.parse(readFileSync(path, "utf8"));
+  for (const { name: key } of readEffect(effects[name]).tracks) {
     if (key !== "tile" && !frames[key]) add(key, files("magic", key));
   }
 }
@@ -254,7 +247,7 @@ const atlas = new PNG({ width, height });
 for (const { img, rect } of sprites)
   PNG.bitblt(img, atlas, 0, 0, img.width, img.height, rect[0], rect[1]);
 const pixels = PNG.sync.write(atlas);
-writeFileSync(resolve(out, "atlas.png"), pixels);
+writeFileSync(resolve(out, "altas.png"), pixels);
 writeFileSync(
   resolve(out, "frames.json"),
   JSON.stringify({ map: config.map, frames, effects, battle, sounds }),
@@ -262,7 +255,7 @@ writeFileSync(
 console.log(
   config.map,
   cache.size,
-  "IMG →",
+  "图像 →",
   sprites.length,
   "frames",
   width + "×" + height,

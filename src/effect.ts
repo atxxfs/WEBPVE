@@ -1,4 +1,4 @@
-// v9 单轨与多轨 .eff 只接受数值、数组和素材名，禁止执行 Python 表达式。
+// v9 特效配置使用 JSON 数组保存轨道和关键帧。
 export type Keyframe = [
   number,
   [
@@ -21,15 +21,6 @@ export type Track = [
   Keyframe[],
 ];
 export type Effect = [9, Track[], [number, number]];
-
-export function parseLiteral(text: string): unknown {
-  const literal = text
-    .replace(/\(/g, "[")
-    .replace(/\)/g, "]")
-    .replace(/'/g, '"')
-    .replace(/,\s*]/g, "]");
-  return JSON.parse(literal);
-}
 
 export function interpolate(keys: Keyframe[], ms: number): Keyframe[1] {
   const pos = keys.findIndex(([t]) => t >= ms);
@@ -62,8 +53,8 @@ export function sampleTrack(keys: Keyframe[], ms: number) {
   };
 }
 
-export function readEffect(text: string) {
-  const [version, raw, flags] = parseLiteral(text) as Effect;
+export function readEffect(data: Effect) {
+  const [version, raw, flags] = data;
   if (version !== 9 || !raw.length) throw Error("特效格式不支持");
   const tracks = raw.map(
     ([[, [sprite, first, interval, layer], [blend]], keys]) => {

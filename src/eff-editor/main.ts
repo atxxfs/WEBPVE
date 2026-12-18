@@ -27,8 +27,22 @@ async function load(path: string) {
   if (!response.ok) throw Error("读取失败 " + path);
   return response.text();
 }
+declare const __EDITOR_FILES__: { effects: string[]; magic: string[] };
+
 async function start() {
-  const library: Library = JSON.parse(await load("atlas/magic/default.json"));
+  const { effects, magic } = __EDITOR_FILES__;
+  const library: Library = { effects, frames: {}, images: {} };
+  await Promise.all(
+    magic.map(async (name) => {
+      const id = Number(name.slice(5));
+      const path = "object/magic/" + name;
+      const image = new Image();
+      image.src = "./" + path + ".png";
+      const [text] = await Promise.all([load(path + ".json"), image.decode()]);
+      library.frames[id] = JSON.parse(text).frames;
+      library.images[id] = image;
+    }),
+  );
   const view = await preview(library);
   const hidden = new Set<Track>();
   let data: Effect, tracks: Track[], track: Track, key: Keyframe;
@@ -443,7 +457,7 @@ async function start() {
     input("local").value = "";
     if (!file) return;
     try {
-      if (!/\.eff$/i.test(file.name)) throw Error("请选择 .eff 文件");
+      if (!/\.json$/i.test(file.name)) throw Error("请选择 .json 文件");
       const effect = parseEffect(await file.text());
       if (discard()) open(file.name, effect, true);
     } catch (error) {
@@ -452,7 +466,7 @@ async function start() {
   };
   function askName(create: boolean) {
     const field = input("filename");
-    field.value = create ? "untitled.eff" : name;
+    field.value = create ? "untitled.json" : name;
     el("nameTitle").textContent = create ? "新建特效" : "下载到本地";
     el("submit").textContent = create ? "新建" : "下载";
     nameDialog.showModal();
@@ -461,20 +475,20 @@ async function start() {
     field.setCustomValidity("");
     nameDialog.querySelector("form")!.onsubmit = (e) => {
       e.preventDefault();
-      const base = field.value.trim().replace(/\.eff$/i, "");
+      const base = field.value.trim().replace(/\.json$/i, "");
       if (!base || /[\\/:*?"<>|]/.test(base)) {
         field.setCustomValidity("请输入有效文件名");
         field.reportValidity();
         return;
       }
       nameDialog.close();
-      const filename = base + ".eff";
+      const filename = base + ".json";
       if (create) {
         open(filename, [9, [], [1, 0]], true);
         pick(false);
       } else {
         const url = URL.createObjectURL(
-          new Blob([encode(data)], { type: "application/octet-stream" }),
+          new Blob([encode(data)], { type: "application/json" }),
         );
         const a = document.createElement("a");
         a.href = url;
@@ -489,11 +503,11 @@ async function start() {
     if (discard()) askName(true);
   };
   el("download").onclick = () => askName(false);
-  const initial = library.effects.includes("emo.eff")
-    ? "emo.eff"
+  const initial = library.effects.includes("emo.json")
+    ? "emo.json"
     : library.effects[0];
   if (initial) await existing(initial);
-  else open("untitled.eff", [9, [], [1, 0]], true);
+  else open("untitled.json", [9, [], [1, 0]], true);
   el("message").hidden = true;
   let last = -1;
   view.ticker.add((ticker) => {

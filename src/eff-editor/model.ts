@@ -1,5 +1,4 @@
 import {
-  parseLiteral,
   interpolate,
   type Effect,
   type Track,
@@ -35,9 +34,9 @@ function validKey(value: unknown) {
 export function parseEffect(text: string): Effect {
   let data: unknown;
   try {
-    data = parseLiteral(text.trim());
+    data = JSON.parse(text);
   } catch {
-    throw Error("无法解析 .eff，请检查括号、逗号和数值");
+    throw Error("无法解析 .json，请检查括号、逗号和数值");
   }
   if (
     !tuple(data, 3) ||
@@ -87,23 +86,11 @@ export type Rect = [number, number, number, number, number, number];
 export interface Library {
   effects: string[];
   frames: Record<number, Rect[]>;
+  images: Record<number, HTMLImageElement>;
 }
 
-export function encode([version, tracks, flags]: Effect) {
-  const lines = tracks.map(
-    ([
-      [id, [name, first, interval, layer], [blend], [extra], mode, offset],
-      keys,
-    ]) => {
-      const header = `(${id}, ('${name}', ${first}, ${interval}, ${layer}), (${blend},), (${extra},), ${mode}, (${offset.join(", ")}))`;
-      const body = keys.map(
-        ([ms, [pos, scale, angle, rgb, alpha]]) =>
-          `      [${ms}, ((${pos.join(", ")}), (${scale.join(", ")}), ${angle}, (${rgb.join(", ")}), ${alpha})],`,
-      );
-      return `  [ ${header},\n    [\n${body.join("\n")}\n    ]\n  ],`;
-    },
-  );
-  return `(${version},\n[\n${lines.join("\n\n")}\n],\n[${flags.join(",")},]\n)\n`;
+export function encode(data: Effect) {
+  return JSON.stringify(data) + "\n";
 }
 export function createTrack(id: number, count: number): Track {
   const value: Keyframe[1] = [[0, 0, 0], [1, 1], 0, [255, 255, 255], 1];
