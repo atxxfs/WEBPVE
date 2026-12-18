@@ -6,6 +6,7 @@ import { PNG } from "pngjs";
 import { config, levelDir } from "../src/config.ts";
 import { readEffect, projectileNames } from "../src/effect.ts";
 import { Board, entranceIds, readMap, readProperties } from "../src/map.ts";
+import { packAvatar } from "./avatar.mjs";
 import { loadBattle } from "./battle.mjs";
 import { imageLibrary } from "./images.mjs";
 import { packSounds } from "./sounds.mjs";
@@ -140,6 +141,14 @@ function actor(id) {
       );
   }
 }
+const avatar = packAvatar(
+  config.player,
+  recipeFor("player" + config.player.image),
+  order,
+  files,
+  add,
+  root,
+);
 for (const id of new Set([
   config.player.image,
   ...battle.actors.map((n) => n.ImageID),
@@ -171,10 +180,22 @@ for (const skill of Object.values(battle.abilities)) {
       if (typeof v === "string" && v.endsWith(".json")) names.add(v);
   }
 }
+const glowNames = new Set();
+for (const [slot, key] of Object.entries(avatar.glow)) {
+  for (const suffix of slot === "wing" ? ["", "_right", "_left"] : [""]) {
+    const name = key + suffix + ".json";
+    glowNames.add(name);
+    names.add(name);
+  }
+}
 for (const name of names) {
   if (!/^[\w-]+\.json$/i.test(name)) throw Error("特效文件名无效 " + name);
-  const path = resolve(root, "effect", name);
-  if (!required.has(name) && !existsSync(path)) {
+  const path = resolve(
+    root,
+    glowNames.has(name) ? "avatareffect" : "effect",
+    name,
+  );
+  if (!glowNames.has(name) && !required.has(name) && !existsSync(path)) {
     console.warn(config.map + " 缺少技能特效，跳过 " + name);
     continue;
   }
@@ -189,7 +210,7 @@ add("itemNum", files("number", "itemNum"));
 for (let i = 1; i <= 10; i++)
   add("flame" + i, files("flame", "flame" + i + "_stand"));
 add("flame255", files("flame", "flame255_stand"));
-add("bomb1", files("bomb", "bomb1_stand"));
+
 add("trap", files("item", "item20009_stand"));
 for (const name of [
   "dlg_statusBar",
@@ -256,7 +277,7 @@ const pixels = PNG.sync.write(atlas);
 writeFileSync(resolve(out, "altas.png"), pixels);
 writeFileSync(
   resolve(out, "frames.json"),
-  JSON.stringify({ map: config.map, frames, effects, battle, sounds }),
+  JSON.stringify({ map: config.map, frames, effects, avatar, battle, sounds }),
 );
 console.log(
   config.map,

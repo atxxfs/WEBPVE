@@ -110,6 +110,7 @@ type Flight = Cast & {
   destroyed: Set<number>;
 };
 type Visual = {
+  ground?: boolean;
   skillId?: number;
   preparing?: Actor;
   name: string;
@@ -313,6 +314,7 @@ export class Spells {
         t.OffsetX,
         t.OffsetY,
       );
+      if (effect) effect.ground = true;
       this.traps.push({ ...c, due: this.game.now + t.AffectTime, effect });
     } else if (skill.move?.MoveSpeed && skill.move.MoveType === 0)
       this.launch(c);

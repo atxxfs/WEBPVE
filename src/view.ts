@@ -1,5 +1,6 @@
 import { Application, Container, Rectangle, Sprite, Texture } from "pixi.js";
 
+import { type Avatar, avatarFrame, behindPart } from "./avatar.ts";
 import { config, levelDir } from "./config.ts";
 import type { SoundBank } from "./cues.ts";
 import { readEffect, type Effect as EffectData } from "./effect.ts";
@@ -8,6 +9,8 @@ import { TILE, directions, type Piece } from "./map.ts";
 import { anchor, depth } from "./placement.ts";
 import type { Battle } from "./skills.ts";
 
+// 地面贴图位于 -10000 段，陷阱的所有轨道都应低于最上排的障碍和火焰。
+const TRAP_LAYER = -100;
 export const WIDTH = 800,
   HEIGHT = 600;
 export const url = (file: string) => import.meta.env.BASE_URL + file;
@@ -22,6 +25,10 @@ type Frames = Record<string, Frame[]>;
 type Effect = ReturnType<typeof readEffect>;
 export class View {
   sounds!: SoundBank;
+  avatar!: Avatar;
+  private idleSince = 0;
+  private previousWalk = false;
+  private previousTime = -1;
   app = new Application();
   world = new Container();
 
@@ -51,6 +58,7 @@ export class View {
       manifest.effects as Record<string, EffectData>,
     ))
       this.fx[name] = readEffect(data);
+    this.avatar = manifest.avatar;
     this.sounds = manifest.sounds;
     const source = Texture.from(this.image).source;
     source.scaleMode = "nearest";
@@ -105,6 +113,7 @@ export class View {
     y: number,
     screen = false,
     base = y,
+    facing?: number,
   ) {
     const fx = this.fx[name];
     if (!fx || !fx.duration) return;
@@ -117,17 +126,20 @@ export class View {
         (t.first + Math.floor((ms - t.start) / t.interval)) %
         this.frames[t.name].length;
       const f = this.frames[t.name][index];
-      const z = screen
-        ? 90000 - t.layer
-        : t.layer > 0
-          ? base - 0.05
-          : base + 0.1 - t.layer * 0.001;
+      const z =
+        facing !== undefined
+          ? base + (behindPart(facing, t.layer) ? -0.0003 : 0.0003)
+          : screen
+            ? 90000 - t.layer
+            : t.layer > 0
+              ? base - 0.05
+              : base + 0.1 - t.layer * 0.001;
       const s = this.draw(
         t.name,
         index,
         0,
         0,
-        z + order * 0.00001,
+        z + order * (facing === undefined ? 0.00001 : 0.000001),
         k.alpha,
         k.tint,
       );
@@ -137,6 +149,75 @@ export class View {
       s.rotation = k.rotation;
       if (t.blend === 1) s.blendMode = "add";
     }
+  }
+  private drawPlayer(g: Game, x: number, y: number, z: number) {
+    const a = g.player,
+      dir = a.dir,
+      { actions, glow } = this.avatar;
+    const time = g.introMs + g.now;
+    if (time < this.previousTime) this.idleSince = 0;
+    else if (this.previousWalk && !a.walk) this.idleSince = time;
+    this.previousTime = time;
+    this.previousWalk = !!a.walk;
+    const action =
+      !a.hp && actions.die
+        ? "die"
+        : g.status === "won" && actions.win
+          ? "win"
+          : a.walk
+            ? "walk"
+            : "stand";
+    const special = action === "die" || action === "win";
+    const age =
+      action === "die"
+        ? g.now - a.hitAt
+        : a.walk
+          ? a.walk * 2
+          : time - this.idleSince;
+    const layers = actions[action][dir];
+    const partDepth = (i: number) => z + i * 0.001;
+    for (const [i, part] of layers.entries()) {
+      const f = avatarFrame(part, dir, age);
+      const px = x + part.dx,
+        py = y + part.dy;
+      this.draw(part.key, f, px, py, partDepth(i));
+      if (f < part.masks)
+        this.draw(part.key + "_m", f, px, py, partDepth(i) + 0.0001);
+    }
+    if (special) return;
+    const attach = (
+      name: string | undefined,
+      part: string,
+      fallback: number,
+      suffix = "",
+    ) => {
+      if (!name) return;
+      const index = layers.findIndex((p) => p.part === part);
+      this.effect(
+        name + suffix + ".json",
+        age,
+        x,
+        y,
+        false,
+        partDepth(index < 0 ? fallback : index),
+        dir,
+      );
+    };
+    attach(
+      glow.body,
+      "cladorn",
+      Math.max(
+        0,
+        layers.findIndex((p) => p.part === "cloth"),
+      ),
+    );
+    attach(glow.cap, "cap", layers.length);
+    attach(
+      glow.wing,
+      "fpack",
+      dir === 3 ? 0 : layers.length + 1,
+      dir === 0 ? "_right" : dir === 2 ? "_left" : "",
+    );
   }
   render(g: Game) {
     this.used = 0;
@@ -200,7 +281,7 @@ export class View {
     for (const piece of b.pieces) if (piece.life !== 0) tile(piece);
     for (const { index: i, source } of g.spells.traps)
       if (source === p)
-        this.draw("trap", Math.floor(now / 100), sx(i), sy(i) - 10, 1);
+        this.draw("trap", Math.floor(now / 100), sx(i), sy(i) - 10, TRAP_LAYER);
     for (const { index, slot } of g.items)
       this.draw(
         "item" + config.slots[slot].icon,
@@ -220,6 +301,16 @@ export class View {
         y - 15,
         cellDepth(index) - 0.2,
       );
+      if (this.avatar?.glow.bomb)
+        this.effect(
+          this.avatar.glow.bomb + ".json",
+          now + config.fuseMs - due,
+          x + 20,
+          y + 20,
+          false,
+          cellDepth(index) - 0.2,
+          0,
+        );
     }
     // 00606f28 每段独立建图元。伤害格固定，图元从爆心移至目标再回收。
     for (const [i, flames] of g.flames) {
@@ -269,30 +360,33 @@ export class View {
       const z = cellDepth(cell) + (isPlayer ? 0.04 : 0.02);
       if (!hidden) {
         this.draw("shadow", 0, x - 20, y - 25, 1);
-        const base = "actor" + a.image;
-        const special = !a.hp
-          ? base + "die"
-          : isPlayer && g.status === "won"
-            ? base + "win"
-            : "";
-        const name = base + (a.walk ? "walk" : "stand");
-        const len = this.frames[name].length;
-        const n = len / 4;
-        const frame = a.walk
-          ? Math.floor(a.walk / config.rules.walkFrameMs)
-          : Math.floor(
-              (now + (isPlayer ? g.introMs : 0)) / config.rules.idleFrameMs,
+        if (isPlayer && this.avatar) this.drawPlayer(g, x, y, z);
+        else {
+          const base = "actor" + a.image;
+          const special = !a.hp
+            ? base + "die"
+            : isPlayer && g.status === "won"
+              ? base + "win"
+              : "";
+          const name = base + (a.walk ? "walk" : "stand");
+          const len = this.frames[name].length;
+          const n = len / 4;
+          const frame = a.walk
+            ? Math.floor(a.walk / config.rules.walkFrameMs)
+            : Math.floor(
+                (now + (isPlayer ? g.introMs : 0)) / config.rules.idleFrameMs,
+              );
+          const f = !a.walk && len % 4 !== 0 ? frame : a.dir * n + (frame % n);
+          if (this.frames[special])
+            this.draw(
+              special,
+              Math.floor((a.hp ? now : now - a.hitAt) / 100),
+              x,
+              y,
+              z,
             );
-        const f = !a.walk && len % 4 !== 0 ? frame : a.dir * n + (frame % n);
-        if (this.frames[special])
-          this.draw(
-            special,
-            Math.floor((a.hp ? now : now - a.hitAt) / 100),
-            x,
-            y,
-            z,
-          );
-        else this.draw(name, f, x, y, z);
+          else this.draw(name, f, x, y, z);
+        }
       }
       if (isPlayer && a.hp)
         this.effect(
@@ -343,7 +437,7 @@ export class View {
         pos ? pos.x : sx(v.index) + 20 + v.dx,
         pos ? pos.y - 10 : sy(v.index) + 9 + v.dy,
         false,
-        cellDepth(v.actor ? g.index(v.actor) : v.index),
+        v.ground ? TRAP_LAYER : cellDepth(v.actor ? g.index(v.actor) : v.index),
       );
     }
     for (const f of g.effects) tile(f.piece, now - f.start);

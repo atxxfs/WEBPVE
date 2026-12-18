@@ -26,6 +26,7 @@ dist
 /public/cache/
 /public/data/
 /public/effect/
+/public/avatareffect/
 /public/config/
 /public/sound/
 /public/music/

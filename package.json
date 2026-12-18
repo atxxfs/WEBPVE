@@ -10,10 +10,11 @@
     "preview": "vite preview",
     "lint": "oxlint",
     "format": "oxfmt",
+    "convert:avatar": "node tools/avatar-effects.mjs",
     "pack:level": "node tools/pack.mjs",
     "predev": "npm run pack:level",
     "prebuild": "npm run pack:level",
-    "test": "node --test tests/*.test.mjs tools/eff-editor.test.mjs"
+    "test": "node --test tests/*.test.mjs tools/eff-editor.test.mjs tools/avatar.test.mjs"
   },
   "dependencies": {
     "@esotericsoftware/spine-pixi-v8": "~4.3.13",
