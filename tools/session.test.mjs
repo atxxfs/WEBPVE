@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {
   newSession,
+  emptySlot,
   levelStats,
   equip,
   parts,
@@ -45,6 +46,7 @@ test("互斥装扮与七格数量可恢复，缓存里的战斗数值和失效�
   assert.equal(adorn.cap, 0);
   equip(adorn, "cap", 9);
   assert.equal(adorn.hair, 0);
+  s.slots[2] = emptySlot();
   s.slots[6].count = 0;
   s.player.level = 1;
   s.player.hp = 5000;
@@ -63,7 +65,7 @@ test("互斥装扮与七格数量可恢复，缓存里的战斗数值和失效�
     [s.map],
     [7],
     Object.fromEntries(Object.keys(parts).map((k) => [k, [0, 3, 9, 295]])),
-    s.slots,
+    newSession().slots,
   );
   assert.equal(restored.player.image, 7);
   assert.equal(restored.player.hp, 0);
@@ -71,5 +73,8 @@ test("互斥装扮与七格数量可恢复，缓存里的战斗数值和失效�
   assert.equal(restored.player.adorn.cap, 9);
   assert.equal(restored.settings.showNames, true);
   assert.equal(restored.slots.length, 7);
+  assert.deepEqual(restored.slots[2], emptySlot());
+  assert.equal(restored.slots[3].icon, s.slots[3].icon);
+  assert.equal(restored.slots[6].icon, s.slots[6].icon);
   assert.equal(restored.slots[6].count, 0);
 });

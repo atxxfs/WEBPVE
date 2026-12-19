@@ -248,7 +248,8 @@ export class Resources {
     }
     for (const name of names) tasks.push(this.effect(name));
     for (const { icon } of config.slots)
-      tasks.push(this.require("item" + icon, "icon/item/item" + icon));
+      if (icon)
+        tasks.push(this.require("item" + icon, "icon/item/item" + icon));
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 255])
       tasks.push(this.require("flame" + n, "flame/flame" + n + "_stand"));
     for (const key of [

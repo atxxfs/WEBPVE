@@ -98,7 +98,13 @@ export interface Battle {
   levels: Stats[];
 }
 
-type Cast = { source: Actor; skill: Ability; index: number; due: number };
+type Cast = {
+  source: Actor;
+  skill: Ability;
+  index: number;
+  due: number;
+  grids: number[];
+};
 type Flight = Cast & {
   start: number;
   fromX: number;
@@ -253,7 +259,13 @@ export class Spells {
     const s = e.data.skills.find(
       (t) =>
         g.battle.abilities[t.id] &&
-        canCast(e.mind, e.hp, g.now, (e.ready.get(t.id) ?? 0) <= g.now, t),
+        canCast(
+          e.mind,
+          e.hp,
+          g.introMs + g.now,
+          (e.ready.get(t.id) ?? 0) <= g.now,
+          t,
+        ),
     );
     if (!s) return;
     const skill = g.battle.abilities[s.id];
@@ -273,7 +285,13 @@ export class Spells {
     source.y = g.board.y(cell) * 40 + 20;
     source.walk = 0;
     if (p.SoundRes) g.sound(p.SoundRes);
-    const c = { source, skill, index, due };
+    // 005f84f4 在检查 HintAinm 之前就写好格子，005fad25 直接复用。
+    // 005fa260 的 AffectFactor 只决定命中范围，与这批动画格子独立。
+    const grids =
+      p.HintAinm || skill.trigger.GridsAnim
+        ? this.area(index, p.HintFactor)
+        : [];
+    const c = { source, skill, index, due, grids };
     if (!p.PrepareTime) {
       this.release(c);
       return;
@@ -287,7 +305,7 @@ export class Spells {
       source,
     );
     if (p.HintAinm)
-      for (const i of this.area(index, p.HintFactor)) {
+      for (const i of grids) {
         const hint = this.show(p.HintAinm, i, p.PrepareTime);
         if (hint) hint.ground = true;
       }
@@ -362,6 +380,9 @@ export class Spells {
       destroyed: new Set(),
     });
   }
+  updateFlights() {
+    this.flights = this.flights.filter((f) => this.advanceFlight(f));
+  }
   // 005f8c14 先判断到达，然后检测沿途人物、物体、糖泡。移动结束才进入 TriggerState。
   advanceFlight(f: Flight) {
     const g = this.game,
@@ -401,10 +422,13 @@ export class Spells {
       g.breakPiece(piece);
       done = f.destroyed.size >= m.DestroyMapItemPower;
     }
-    const bomb = g.bombs.get(i);
-    if (!done && bomb && m.IsIgniteBomb) {
-      bomb.due = g.now;
-      done = true;
+    // 005f8f25 只缩短仍在计时的糖泡引信。终止飞行后仍需触发技能。
+    if (!done && m.IsIgniteBomb) {
+      const bomb = g.bombs.get(i);
+      if (bomb) {
+        bomb.due = Math.min(bomb.due, g.now);
+        done = true;
+      }
     }
     if (!done) return true;
     this.fire({ ...f, index: i }, f.source, f.victims);
@@ -421,7 +445,7 @@ export class Spells {
       anchor,
     );
     if (t.GridsAnim)
-      for (const i of this.area(index, t.AffectFactor))
+      for (const i of c.grids)
         this.show(
           t.GridsAnim,
           i,
@@ -511,9 +535,10 @@ export class Spells {
         });
       }
     }
-    const old = this.statuses.find(
-      (s) => s.target === a && s.skill.id === skill.id,
-    );
+    // 005fa37a 累加糖泡强度，005fab5c / 005faca1 为每次施加单独还原。
+    const old = m.PVEBombPower
+      ? undefined
+      : this.statuses.find((s) => s.target === a && s.skill.id === skill.id);
     if (old) old.end = end;
     else {
       this.statuses.push({ target: a, skill, end });
@@ -534,7 +559,6 @@ export class Spells {
       return false;
     });
     for (const a of expired) this.refresh(a);
-    this.flights = this.flights.filter((f) => this.advanceFlight(f));
     this.preparing = this.preparing.filter((c) => {
       if (!c.source.hp || c.due <= g.now)
         this.visuals = this.visuals.filter((v) => v.preparing !== c.source);

@@ -21,6 +21,7 @@ import {
   parts,
   lights,
   equip,
+  emptySlot,
   save,
   keys,
   restore,
@@ -430,16 +431,27 @@ export async function lobby(
     el("slots").replaceChildren(
       ...s.slots.map((item, i) => {
         const b = button(
-          "道具 " + (i + 1) + " · " + item.name,
+          "道具 " +
+            (i + 1) +
+            " · " +
+            (item.icon ? item.name + "（右键卸下）" : "空栏位"),
           () => chooseSlot(i),
           "",
           "",
         );
-        b.append(
-          node("small", "", String(i + 1)),
-          thumb("icon/item/item" + item.icon),
-          node("b", "", String(item.count)),
-        );
+        b.append(node("small", "", String(i + 1)));
+        if (item.icon)
+          b.append(
+            thumb("icon/item/item" + item.icon),
+            node("b", "", String(item.count)),
+          );
+        b.oncontextmenu = (event) => {
+          event.preventDefault();
+          if (!item.icon) return;
+          s.slots[i] = emptySlot();
+          slots();
+          persist();
+        };
         return b;
       }),
     );
@@ -448,7 +460,11 @@ export async function lobby(
   function chooseSlot(i: number) {
     popup("随身道具 · " + (i + 1) + " 号位", "gear");
     let item = s.slots[i];
-    const tip = node("div", "tip", item.name + " · " + item.tip);
+    const tip = node(
+      "div",
+      "tip",
+      item.icon ? item.name + " · " + item.tip : "请选择道具",
+    );
     const tiles = grid(
       inventory.length,
       inventory.findIndex((o) => o.icon === item.icon),
@@ -457,7 +473,9 @@ export async function lobby(
         const b = button(
           o.name,
           () => {
+            if (!item.icon) qty.value = String(o.count);
             item = o;
+            confirm.disabled = false;
             tip.textContent = item.name + " · " + item.tip;
             for (const n of tiles.children)
               n.setAttribute("aria-pressed", String(n === b));
@@ -482,25 +500,23 @@ export async function lobby(
       qty,
       button("增加", () => qty.stepUp(), "arrow", "+"),
     );
-    content.append(
-      tip,
-      count,
-      button(
-        "确认装备",
-        () => {
-          if (!qty.checkValidity() || !qty.value) {
-            qty.required = true;
-            qty.reportValidity();
-            return;
-          }
-          s.slots[i] = { ...item, count: +qty.value };
-          slots();
-          persist();
-          dialog.close();
-        },
-        "confirm",
-      ),
+    const confirm = button(
+      "确认装备",
+      () => {
+        if (!qty.checkValidity() || !qty.value) {
+          qty.required = true;
+          qty.reportValidity();
+          return;
+        }
+        s.slots[i] = { ...item, count: +qty.value };
+        slots();
+        persist();
+        dialog.close();
+      },
+      "confirm",
     );
+    confirm.disabled = !item.icon;
+    content.append(tip, count, confirm);
   }
   el("settings").onclick = () => {
     popup("游戏设置", "preferences");

@@ -4,7 +4,7 @@ import { anchor, nicknameWidth } from "./placement.ts";
 import type { View } from "./view.ts";
 
 // uiGame.py pvePlayerList / pveTime / statusBar / pveFuncDlg 的客户区坐标。
-export function createHud(view: View, use: (slot: number) => void) {
+export function createHud(view: View) {
   const c = document
     .querySelector<HTMLCanvasElement>("#hud")!
     .getContext("2d")!;
@@ -49,17 +49,14 @@ export function createHud(view: View, use: (slot: number) => void) {
     image(key, x, y);
     c.restore();
   }
-  const slots = config.slots.map(({ name, tip }, k) => {
-    const b = document.createElement("button");
-    b.title = k + 1 + " " + name + " · " + tip;
-    b.setAttribute("aria-label", b.title);
-    b.style.left = 177 + 54 * k + "px";
-    b.onclick = () => {
-      b.blur();
-      use(k);
-    };
-    document.getElementById("items")!.append(b);
-    return b;
+  config.slots.forEach(({ icon, name, tip }, k) => {
+    if (!icon) return;
+    const label = document.createElement("span");
+    label.title = k + 1 + " " + name + " · " + tip;
+    label.setAttribute("role", "img");
+    label.setAttribute("aria-label", label.title);
+    label.style.left = 177 + 54 * k + "px";
+    document.getElementById("items")!.append(label);
   });
   const buttons = [
     ["storage", "btn_storage", 635, 548],
@@ -181,9 +178,9 @@ export function createHud(view: View, use: (slot: number) => void) {
         542,
         Math.max(0, 1 - g.resumeElapsed / Math.max(1, g.resumeMs)),
       );
-    slots.forEach((button, i) => {
-      const id = config.slots[i].icon,
-        left = g.cooldown[i] - now;
+    config.slots.forEach(({ icon: id }, i) => {
+      if (!id) return;
+      const left = g.cooldown[i] - now;
       if (g.bag[i]) image("item" + id, 185 + 54 * i, 540);
       digits(g.bag[i], 200 + 52 * i);
       mask(
@@ -192,7 +189,6 @@ export function createHud(view: View, use: (slot: number) => void) {
         546,
         left / g.battle.abilities[id].interval,
       );
-      button.disabled = g.opening || !g.bag[i] || left > 0 || p.busy > now;
     });
     image("dlg_pveFunc", 620, 538);
     buttons.forEach(([, key, x, y], i) =>

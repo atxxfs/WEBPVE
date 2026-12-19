@@ -38,7 +38,7 @@ export function buildBattle(
 
   // 同编号的配置按原始顺序取最后一项。
   const table = new Map(items.map((item) => [item.id, item]));
-  const used = new Set(slots.map((s) => s.icon));
+  const used = new Set(slots.map((s) => s.icon).filter(Boolean));
   for (const actor of scene.actors)
     for (const skill of actor.skills) used.add(skill.id);
   const abilities: Record<number, Ability> = {};

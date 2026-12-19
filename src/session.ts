@@ -32,6 +32,9 @@ export type Stats = {
   resspeed: number;
 };
 export type Slot = { icon: number; name: string; tip: string; count: number };
+export function emptySlot(): Slot {
+  return { icon: 0, name: "", tip: "", count: 0 };
+}
 export function keys<T extends object>(obj: T) {
   return Object.keys(obj) as (keyof T)[];
 }
@@ -165,6 +168,7 @@ export function restore(
   }
   s.slots = s.slots.map((slot, i) => {
     const value = v.slots?.[i];
+    if (value?.icon === 0) return emptySlot();
     const item =
       items.find((o) => o.icon === value?.icon) ??
       items.find((o) => o.icon === slot.icon) ??

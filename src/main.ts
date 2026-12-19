@@ -49,11 +49,7 @@ function start(
   };
   fit();
   window.addEventListener("resize", fit, { signal });
-  const hud = createHud(view, (k) => {
-    if (!paused && !ended()) {
-      game.use(k);
-    }
-  });
+  const hud = createHud(view);
   const paint = () => view.render(game);
   const ended = () => game.status !== "playing";
   let panel: "pause" | "inventory" = "pause";
@@ -63,7 +59,11 @@ function start(
     el("inventory").hidden = !inventory;
     el("inventory").textContent = config.slots
       .map(
-        (s, i) => i + 1 + "  " + s.name + " × " + game.bag[i] + "    " + s.tip,
+        (s, i) =>
+          i +
+          1 +
+          "  " +
+          (s.icon ? s.name + " × " + game.bag[i] + "    " + s.tip : "空栏位"),
       )
       .join("\n");
     el("result").textContent = ended()

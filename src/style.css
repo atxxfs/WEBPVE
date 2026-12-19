@@ -27,7 +27,7 @@ body {
 }
 #field canvas,
 #identity,
-#items button,
+#items span,
 #storage,
 #leave {
   position: absolute;
@@ -57,13 +57,10 @@ button:focus-visible {
 button:disabled {
   cursor: default;
 }
-#items button {
+#items span {
   top: 608px;
   width: 51px;
   height: 49px;
-}
-#items button:hover:enabled {
-  box-shadow: inset 0 0 6px 2px #fff87a;
 }
 #storage {
   left: 635px;

@@ -206,10 +206,15 @@ export class Game {
           ...this.actor(index, data.ImageID, data.HP),
           data,
           mind,
+          // 005f7cc5 的 InitialInterval 对比整局时钟。005c87b0 在开场时也调用
+          // 005b8009 累计时间，这里换算为从可操作时刻起算的 now。
           ready: new Map(
             data.skills
               .filter((s) => battle.abilities[s.id])
-              .map((s) => [s.id, this.now + battle.abilities[s.id].initial]),
+              .map((s) => [
+                s.id,
+                Math.max(0, battle.abilities[s.id].initial - this.introMs),
+              ]),
           ),
           thinkAt: this.now,
           target: -1,
@@ -419,10 +424,6 @@ export class Game {
     const p = this.player;
     const skill = this.battle.abilities[cfg.slots[k].icon];
     if (!skill || (skill.modifiers.Relive && p.hp)) return false;
-    if (skill.modifiers.HP > 0 && p.hp >= p.max) {
-      this.message("体力已满");
-      return false;
-    }
     if (p.busy > this.now) return false;
     const index = this.index(p);
     if (
@@ -433,7 +434,6 @@ export class Game {
     this.spells.cast(p, skill, index);
     this.bag[k]--;
     this.cooldown[k] = this.now + skill.interval;
-    this.message(cfg.slots[k].tip || cfg.slots[k].name);
     return true;
   }
   // 00606f28 / 005e5858 每条射线独立入格，不能用贴图方向去重。
@@ -574,11 +574,14 @@ export class Game {
     this.effects = this.effects.filter(({ piece, start, index }) => {
       if (this.now - start < DESTRUCTION_MS) return true;
       piece.dying = false;
-      if (this.random() < rules.dropChance)
-        this.items.push({
-          index,
-          slot: Math.floor(this.random() * this.bag.length),
-        });
+      if (this.random() < rules.dropChance) {
+        const slots = cfg.slots.flatMap((s, i) => (s.icon ? [i] : []));
+        if (slots.length)
+          this.items.push({
+            index,
+            slot: slots[Math.floor(this.random() * slots.length)],
+          });
+      }
       return false;
     });
   }
@@ -731,6 +734,8 @@ export class Game {
     this.move(dir);
     this.enterCover(this.player, previous);
     this.expire();
+    // 飞行技能命中的糖泡与本帧自然到期的糖泡共用一次连锁和伤害结算。
+    this.spells.updateFlights();
     this.detonate();
     const at = this.index(this.player);
     this.items = this.items.filter((item) => {
