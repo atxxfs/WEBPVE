@@ -17,7 +17,7 @@ export function createHud(view: View, use: (slot: number) => void) {
     if (!f) return;
     const r = f.tex.frame;
     c.drawImage(
-      view.image,
+      f.image,
       r.x,
       r.y,
       r.width,
@@ -79,7 +79,7 @@ export function createHud(view: View, use: (slot: number) => void) {
           : 3;
   return (g: Game) => {
     const { player: p, now } = g;
-    c.clearRect(0, 0, 800, 600);
+    c.clearRect(0, 0, c.canvas.width, c.canvas.height);
     // 005d301d，同队绿色，探险关中的敌对 NPC 黄色，黑色投影偏移一像素。
     if (g.showNames)
       for (const e of g.enemies) {
@@ -110,7 +110,13 @@ export function createHud(view: View, use: (slot: number) => void) {
     }
     c.globalAlpha = 0.8;
     if (view.frames.portrait) image("portrait", 2, 80);
-    else image("actor" + p.image + "stand", 30, 130, 3);
+    else
+      for (const layer of view.avatar.actions.stand[3]) {
+        const i = layer.directions === 4 ? 3 * layer.count : 0;
+        image(layer.key, 47 + layer.dx, 143 + layer.dy, i);
+        if (i < layer.masks)
+          image(layer.key + "_m", 47 + layer.dx, 143 + layer.dy, i);
+      }
     image("mask_player", 0, 120);
     c.globalAlpha = 1;
     c.fillStyle = "#00ffff";
@@ -138,7 +144,7 @@ export function createHud(view: View, use: (slot: number) => void) {
     for (let i = 0; i < time.length; i++) {
       const glyph = time[i] === ":" ? 11 : +time[i];
       c.drawImage(
-        view.image,
+        view.frames.number3[0].image,
         r.x + glyph * 27,
         r.y,
         27,
@@ -149,8 +155,11 @@ export function createHud(view: View, use: (slot: number) => void) {
         36,
       );
     }
+    // dlg_pveFunc 高 64，原始布局从 y=538 开始。整条移到 600 像素战场下方。
+    c.save();
+    c.translate(0, 62);
     c.fillStyle = "#1898df";
-    c.fillRect(0, 540, 623, 60);
+    c.fillRect(0, 538, 800, 64);
     image("dlg_statusBar", 0, 540);
     digits(g.available, 48);
     digits(g.range, 99);
@@ -189,5 +198,6 @@ export function createHud(view: View, use: (slot: number) => void) {
     buttons.forEach(([, key, x, y], i) =>
       image(key, x, y, buttonFrame(controls[i])),
     );
+    c.restore();
   };
 }

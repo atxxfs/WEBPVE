@@ -90,7 +90,12 @@ export function route(
   const queue = [from],
     cost = new Map([[from, 0]]),
     parent = new Map<number, number>();
-  const score = (i: number) => cost.get(i)! + board.distance(i, to);
+  // instructions.jsonl 005f13c4 取 max(|dx|, |dy|)，005f13fd 用列作键的高字节。
+  const tx = board.x(to),
+    ty = board.y(to);
+  const score = (i: number) =>
+    cost.get(i)! +
+    Math.max(Math.abs(board.x(i) - tx), Math.abs(board.y(i) - ty));
   const key = (i: number) => board.x(i) * 256 + board.y(i);
   for (let round = 0; queue.length && round < 500; round++) {
     let best = 0;

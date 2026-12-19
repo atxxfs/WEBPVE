@@ -7,20 +7,105 @@
     <title>QQ堂 · 探险模式</title>
   </head>
   <body>
-    <div id="loading">正在装载探险地图…</div>
+    <div id="sky"></div>
+    <main id="lobby" hidden>
+      <header>
+        <h1>
+          <svg viewBox="0 0 70 70">
+            <circle
+              cx="35"
+              cy="35"
+              r="30"
+              fill="#ffe262"
+              stroke="#fff"
+              stroke-width="4"
+            />
+            <circle
+              cx="35"
+              cy="35"
+              r="23"
+              fill="#29c2ff"
+              stroke="#db8a1a"
+              stroke-width="3"
+            />
+            <path
+              d="M35 14L39 31L56 35L39 39L35 56L31 39L14 35L31 31Z"
+              fill="#e0ffff"
+            />
+            <path
+              d="M51 15L40 40L20 54L29 29Z"
+              fill="#fff"
+              stroke="#166aad"
+              stroke-width="2"
+            />
+            <path d="M51 15L40 40L29 29Z" fill="#ff5358" />
+            <circle
+              cx="35"
+              cy="35"
+              r="4"
+              fill="#ffdf44"
+              stroke="#b76914"
+              stroke-width="2"
+            /></svg
+          >探险准备
+        </h1>
+        <span id="saveStatus"></span>
+        <button class="aqua" id="settings"><span>⚙</span> 设置</button>
+      </header>
+      <div class="columns">
+        <section class="panel left">
+          <div class="selects">
+            <label>关卡<select id="map"></select></label
+            ><label>等级<select id="level"></select></label>
+          </div>
+          <div id="stats"></div>
+          <h2>角色装扮</h2>
+          <div id="dress"></div>
+          <h2>光效</h2>
+          <div id="glow"></div>
+        </section>
+        <section class="panel right">
+          <div id="stage">
+            <div id="preview"></div>
+            <span id="previewStatus"></span>
+            <button
+              id="rotate"
+              class="aqua"
+              title="转动角色"
+              aria-label="转动角色"
+            >
+              ↻
+            </button>
+          </div>
+          <div id="character"></div>
+          <div id="palette"></div>
+          <h2>随身道具</h2>
+          <div id="slots"></div>
+          <button id="start">开始探险 <i></i></button>
+        </section>
+      </div>
+    </main>
+    <dialog id="popup" aria-labelledby="dialogTitle">
+      <div class="bar">
+        <strong id="dialogTitle"></strong
+        ><button id="close" aria-label="关闭">×</button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="loading" role="status">正在准备探险…</div>
     <main id="game" hidden>
       <div id="field">
-        <canvas id="hud" width="800" height="600"></canvas>
+        <canvas id="hud" width="800" height="664"></canvas>
         <div id="identity" role="status"></div>
         <div id="items"></div>
         <button id="storage" title="仓库" aria-label="仓库"></button>
         <button id="leave" title="返回" aria-label="返回"></button>
-        <button id="enter">点击或按方向键开始探险</button>
         <div id="notice" hidden></div>
         <div id="overlay" hidden>
           <div>
             <h2 id="result"></h2>
             <div id="inventory" hidden></div>
+            <button id="return">返回选关</button>
             <button id="resume">继续探险</button>
           </div>
         </div>

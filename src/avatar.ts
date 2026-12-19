@@ -4,6 +4,7 @@ export type AvatarPart = {
   dx: number;
   dy: number;
   masks: number;
+  resourceId?: number;
   directions: number;
   count: number;
 };

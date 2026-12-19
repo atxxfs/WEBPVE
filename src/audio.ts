@@ -1,5 +1,5 @@
 import { cues, type SoundBank } from "./cues.ts";
-import { url } from "./view.ts";
+import { url } from "./resources.ts";
 
 // 每个事件使用独立的播放源，重叠的音效共享已解码的样本。
 export class GameAudio {
@@ -10,14 +10,19 @@ export class GameAudio {
   private music?: AudioBufferSourceNode;
   private song = "";
   muted = false;
+  soundVolume = 0.62;
+  musicVolume = 0.22;
   constructor() {
     this.master.connect(this.ctx.destination);
   }
-  async load(bank: SoundBank) {
+  async load(bank: SoundBank, done: () => void) {
     this.song = bank.music.toLowerCase();
+    for (const key of this.buffers.keys())
+      if (!bank.files[key]) this.buffers.delete(key);
     await Promise.all(
       Object.entries(bank.files).map(async ([key, path]) => {
         try {
+          if (this.buffers.has(key)) return;
           const response = await fetch(url(path));
           if (!response.ok) throw Error(path);
           this.buffers.set(
@@ -26,6 +31,8 @@ export class GameAudio {
           );
         } catch (err) {
           console.warn("无法加载音频", path, err);
+        } finally {
+          done();
         }
       }),
     );
@@ -41,7 +48,8 @@ export class GameAudio {
       gain = this.ctx.createGain();
     node.buffer = buffer;
     node.loop = loop;
-    gain.gain.value = loop ? 0.22 : 0.62;
+    gain.gain.value =
+      loop || name.endsWith(".ogg") ? this.musicVolume : this.soundVolume;
     node.connect(gain).connect(this.master);
     this.active.add(node);
     node.onended = () => {

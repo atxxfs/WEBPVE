@@ -53,6 +53,8 @@ export function readProperties(text: string) {
 }
 
 interface Level {
+  music: string;
+  battle: string | null;
   width: number;
   height: number;
   seats: number;

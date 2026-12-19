@@ -9,6 +9,7 @@ import {
   type Piece,
 } from "./map.ts";
 import { addEnmity, consider, route, wander, type Mind } from "./npc.ts";
+import { levelStats } from "./session.ts";
 import { Spells, type Battle, type Spawn } from "./skills.ts";
 export type Actor = {
   defenseUntil: number;
@@ -77,7 +78,7 @@ export const STEP = 10;
 export class Game {
   board: Board;
   player: Actor;
-  showNames = false;
+  showNames = cfg.settings.showNames;
   enemies: Enemy[] = [];
   bombs = new Map<number, Bomb>();
   fires = new Map<number, number>();
@@ -151,6 +152,10 @@ export class Game {
   random: () => number;
   constructor(board: Board, battle: Battle, random = Math.random) {
     this.board = board;
+    Object.assign(
+      cfg.player,
+      levelStats(battle.levels, cfg.player.level, rules.speedPerPoint),
+    );
     this.random = random;
     const spawn = board.map.spawns[cfg.player.spawn];
     if (spawn === undefined) throw Error("未找到配置的出生点");
@@ -214,13 +219,13 @@ export class Game {
     }
     if (this.produced.size !== battle.actors.length)
       throw Error("存在未匹配战区的 NPC");
-    this.message(
-      "战区已清空，请到达出口（" +
-        battle.info.LevelCol +
-        "，" +
-        battle.info.LevelRow +
-        "）",
-    );
+    // this.message(
+    //   "战区已清空，请到达出口（" +
+    //     battle.info.LevelCol +
+    //     "，" +
+    //     battle.info.LevelRow +
+    //     "）",
+    // );
     this.until = Infinity;
   }
   actor(i: number, image: number, hp: number): Actor {
@@ -547,7 +552,10 @@ export class Game {
         );
       }
     }
+    // 00606f28 → 005ae052 → 005ae064。每个爆心归还一个名额，
+    // 与定时恢复共用计数，连锁重复命中同一颗只算一次。
     for (const i of seen) this.bombs.delete(i);
+    this.spent = Math.max(0, this.spent - seen.size);
     this.sound(cues.explode);
     for (const a of [this.player, ...this.enemies])
       if (a.hp && a.hit <= this.now) this.damage(a, this.blastDamage(a));

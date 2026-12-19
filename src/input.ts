@@ -1,4 +1,7 @@
 const arrows = ["ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown"];
+export function arrowDirection(code: string) {
+  return arrows.indexOf(code);
+}
 export class Directions {
   held = new Set<string>();
   pending = -1;

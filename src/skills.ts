@@ -3,6 +3,7 @@ import { projectileNames } from "./effect.ts";
 import type { Actor, Enemy, Game } from "./game.ts";
 import { TILE, directions } from "./map.ts";
 import { addEnmity, canCast } from "./npc.ts";
+import type { Stats } from "./session.ts";
 
 export interface Trigger {
   time: number;
@@ -37,7 +38,8 @@ export interface Spawn {
   skills: (Trigger & { id: number; target: number })[];
 }
 type Anim = string | 0;
-interface Ability {
+export interface Ability {
+  name: string;
   id: number;
   tier: number;
   interval: number;
@@ -93,7 +95,7 @@ export interface Battle {
   actors: Spawn[];
   abilities: Record<number, Ability>;
   fields: { ox: number; oy: number; w: number; h: number }[];
-  levels: { speed: number; level: number }[];
+  levels: Stats[];
 }
 
 type Cast = { source: Actor; skill: Ability; index: number; due: number };
@@ -285,8 +287,10 @@ export class Spells {
       source,
     );
     if (p.HintAinm)
-      for (const i of this.area(index, p.HintFactor))
-        this.show(p.HintAinm, i, p.PrepareTime);
+      for (const i of this.area(index, p.HintFactor)) {
+        const hint = this.show(p.HintAinm, i, p.PrepareTime);
+        if (hint) hint.ground = true;
+      }
     for (const v of this.visuals.slice(first)) v.preparing = source;
     this.preparing.push(c);
   }

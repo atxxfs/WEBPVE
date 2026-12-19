@@ -1,30 +1,21 @@
-import { Application, Container, Rectangle, Sprite, Texture } from "pixi.js";
+import { Application, Container, Sprite, Texture } from "pixi.js";
 
 import { type Avatar, avatarFrame, behindPart } from "./avatar.ts";
-import { config, levelDir } from "./config.ts";
-import type { SoundBank } from "./cues.ts";
-import { readEffect, type Effect as EffectData } from "./effect.ts";
+import { config } from "./config.ts";
+import type { readEffect } from "./effect.ts";
 import { type Game, READY_MS, DESTRUCTION_MS } from "./game.ts";
 import { TILE, directions, type Piece } from "./map.ts";
 import { anchor, depth } from "./placement.ts";
-import type { Battle } from "./skills.ts";
+import type { Frames } from "./resources.ts";
+import { Trails } from "./trails.ts";
 
 // 地面贴图位于 -10000 段，陷阱的所有轨道都应低于最上排的障碍和火焰。
 const TRAP_LAYER = -100;
 export const WIDTH = 800,
   HEIGHT = 600;
-export const url = (file: string) => import.meta.env.BASE_URL + file;
-export async function file(name: string) {
-  const res = await fetch(url(name));
-  if (!res.ok) throw Error("无法读取 " + name);
-  return res;
-}
-
-type Frame = { tex: Texture; dx: number; dy: number };
-type Frames = Record<string, Frame[]>;
 type Effect = ReturnType<typeof readEffect>;
 export class View {
-  sounds!: SoundBank;
+  actors: Record<number, Avatar> = {};
   avatar!: Avatar;
   private idleSince = 0;
   private previousWalk = false;
@@ -35,47 +26,32 @@ export class View {
   pool: Sprite[] = [];
   used = 0;
   frames: Frames = {};
-  image = new Image();
+
   fx: Record<string, Effect> = {};
   left = 0;
   top = 0;
-  async init() {
-    this.image.src = url(levelDir + "altas.png");
-    const [manifest] = await Promise.all([
-      file(levelDir + "frames.json").then((r) => r.json()),
-      this.image.decode(),
-      this.app.init({
-        width: WIDTH,
-        height: HEIGHT,
-        background: 0x075674,
-        antialias: false,
-        autoStart: false,
-      }),
-    ]);
-    if (manifest.map !== config.map)
-      throw Error("地图已更换，请重新运行 npm run dev");
-    for (const [name, data] of Object.entries(
-      manifest.effects as Record<string, EffectData>,
-    ))
-      this.fx[name] = readEffect(data);
-    this.avatar = manifest.avatar;
-    this.sounds = manifest.sounds;
-    const source = Texture.from(this.image).source;
-    source.scaleMode = "nearest";
-    for (const name in manifest.frames) {
-      this.frames[name] = manifest.frames[name].map(
-        ([x, y, w, h, dx, dy]: number[]) => ({
-          tex: new Texture({ source, frame: new Rectangle(x, y, w, h) }),
-          dx,
-          dy,
-        }),
-      );
-    }
+  async init(preview = false) {
+    await this.app.init({
+      width: preview ? 256 : WIDTH,
+      height: preview ? 144 : HEIGHT,
+      background: preview ? 0 : 0x075674,
+      backgroundAlpha: preview ? 0 : 1,
+      antialias: false,
+      autoStart: false,
+    });
     this.world.sortableChildren = true;
 
+    if (preview) {
+      // 光效的加法混合需要在同一渲染目标内采样背景。
+      const meadow = new Image(512, 288);
+      meadow.src = new URL("./meadow.svg", import.meta.url).href;
+      await meadow.decode();
+      const backdrop = new Sprite(Texture.from(meadow));
+      backdrop.width = 256;
+      backdrop.height = 144;
+      this.app.stage.addChild(backdrop);
+    }
     this.app.stage.addChild(this.world);
-    document.querySelector("#field")!.prepend(this.app.canvas);
-    return manifest.battle as Battle;
   }
   draw(
     name: string,
@@ -150,10 +126,86 @@ export class View {
       if (t.blend === 1) s.blendMode = "add";
     }
   }
+  private trails = new Trails();
+  private trailGame?: Game;
+  recordMovement(g: Game, dt: number) {
+    if (this.trailGame !== g) {
+      this.trailGame = g;
+      this.trails = new Trails();
+    }
+    if (
+      g.opening ||
+      (!config.player.adorn.footprint && !config.player.adorn.huanying)
+    )
+      return;
+    const p = g.player;
+    this.trails.update(
+      g.now,
+      dt,
+      p,
+      !!p.hp && !!p.walk,
+      !!g.board.covers[g.index(p)],
+    );
+  }
+  private drawTrails(g: Game, z: number) {
+    const layers = this.avatar.actions.walk[0];
+    const foot = layers.find((l) => l.part === "footprint");
+    const ghost = layers.find((l) => l.part === "huanying");
+    if (foot) {
+      for (const [i, mark] of this.trails.prints.entries()) {
+        const pos = anchor(mark.x, mark.y);
+        const f = avatarFrame(
+          foot,
+          mark.dir,
+          this.trails.printTime - mark.time,
+        );
+        this.draw(foot.key, f, pos.x - 20, pos.y - 25, z - 0.01 + i * 0.00001);
+      }
+    }
+    if (!ghost) return;
+    // 0044b990 向上走时残影盖住本体，0044b800 按历史位置纵坐标绘制。
+    const base = z + (this.trails.inFront(g.player.y) ? 0.021 : -0.009);
+    const shadows = this.trails
+      .shadows()
+      .map((s, i) => ({ ...s, i }))
+      .sort((a, b) => a.y - b.y);
+    for (const [j, s] of shadows.entries()) {
+      const pos = anchor(s.x, s.y),
+        d = base + j * 0.001;
+      const layers = this.avatar.actions.walk[s.dir];
+      const age = Math.max(0, g.now - s.time);
+      // 0044bbe0 复制角色的部件，省略幻影本身与光效，透明度由远及近增加。
+      const alpha = Math.floor(((s.i + 1) * 30) / 4) / 255;
+      for (const [k, l] of layers.entries()) {
+        if (l.part === "huanying" || l.part === "footprint") continue;
+        const f = avatarFrame(l, s.dir, age * 3),
+          partZ = d + k * 0.00002;
+        this.draw(l.key, f, pos.x + l.dx, pos.y + l.dy, partZ, alpha);
+        if (f < l.masks)
+          this.draw(
+            l.key + "_m",
+            f,
+            pos.x + l.dx,
+            pos.y + l.dy,
+            partZ + 0.00001,
+            alpha,
+          );
+      }
+      if ((ghost.resourceId ?? 0) > 1) {
+        const f = avatarFrame(ghost, s.dir, age * 3);
+        const y =
+          pos.y - 20 + Math.trunc(2 * Math.sin((pos.y - this.top) * 100));
+        const strength = Math.floor(((4 - s.i) * 255) / 25) / 255;
+        this.draw(ghost.key, f, pos.x - 10, y, d + 0.0006);
+        this.draw(ghost.key, f, pos.x - 10, y, d + 0.0007, strength).blendMode =
+          "add";
+      }
+    }
+  }
   private drawPlayer(g: Game, x: number, y: number, z: number) {
     const a = g.player,
       dir = a.dir,
-      { actions, glow } = this.avatar;
+      { actions } = this.avatar;
     const time = g.introMs + g.now;
     if (time < this.previousTime) this.idleSince = 0;
     else if (this.previousWalk && !a.walk) this.idleSince = time;
@@ -167,16 +219,36 @@ export class View {
           : a.walk
             ? "walk"
             : "stand";
-    const special = action === "die" || action === "win";
+
     const age =
       action === "die"
         ? g.now - a.hitAt
         : a.walk
           ? a.walk * 2
           : time - this.idleSince;
+    if (
+      this.trailGame === g &&
+      (this.trails.prints.length || config.player.adorn.huanying)
+    )
+      this.drawTrails(g, z);
+    this.drawAvatar(this.avatar, action, dir, age, x, y, z, true);
+  }
+  private drawAvatar(
+    avatar: Avatar,
+    action: string,
+    dir: number,
+    age: number,
+    x: number,
+    y: number,
+    z: number,
+    inGame = false,
+  ) {
+    const { actions, glow } = avatar;
     const layers = actions[action][dir];
     const partDepth = (i: number) => z + i * 0.001;
     for (const [i, part] of layers.entries()) {
+      if (inGame && (part.part === "footprint" || part.part === "huanying"))
+        continue;
       const f = avatarFrame(part, dir, age);
       const px = x + part.dx,
         py = y + part.dy;
@@ -184,7 +256,7 @@ export class View {
       if (f < part.masks)
         this.draw(part.key + "_m", f, px, py, partDepth(i) + 0.0001);
     }
-    if (special) return;
+    if (action === "die" || action === "win") return;
     const attach = (
       name: string | undefined,
       part: string,
@@ -216,8 +288,19 @@ export class View {
       glow.wing,
       "fpack",
       dir === 3 ? 0 : layers.length + 1,
-      dir === 0 ? "_right" : dir === 2 ? "_left" : "",
+      dir === 0 ? "_left" : dir === 2 ? "_right" : "",
     );
+  }
+  preview(age: number, dir: number) {
+    this.used = 0;
+    this.draw("shadow", 0, 78, 88, 0);
+    this.drawAvatar(this.avatar, "stand", dir, age, 98, 113, 2);
+    this.draw("bomb1", Math.floor(age / config.rules.bombFrameMs), 148, 65, 3);
+    if (this.avatar.glow.bomb)
+      this.effect(this.avatar.glow.bomb + ".json", age, 170, 100, false, 3, 0);
+    for (let j = this.used; j < this.pool.length; j++)
+      this.pool[j].visible = false;
+    this.app.render();
   }
   render(g: Game) {
     this.used = 0;
@@ -361,32 +444,24 @@ export class View {
       if (!hidden) {
         this.draw("shadow", 0, x - 20, y - 25, 1);
         if (isPlayer && this.avatar) this.drawPlayer(g, x, y, z);
-        else {
-          const base = "actor" + a.image;
-          const special = !a.hp
-            ? base + "die"
-            : isPlayer && g.status === "won"
-              ? base + "win"
-              : "";
-          const name = base + (a.walk ? "walk" : "stand");
-          const len = this.frames[name].length;
-          const n = len / 4;
-          const frame = a.walk
-            ? Math.floor(a.walk / config.rules.walkFrameMs)
-            : Math.floor(
-                (now + (isPlayer ? g.introMs : 0)) / config.rules.idleFrameMs,
-              );
-          const f = !a.walk && len % 4 !== 0 ? frame : a.dir * n + (frame % n);
-          if (this.frames[special])
-            this.draw(
-              special,
-              Math.floor((a.hp ? now : now - a.hitAt) / 100),
-              x,
-              y,
-              z,
-            );
-          else this.draw(name, f, x, y, z);
-        }
+        else if (this.actors?.[a.image])
+          this.drawAvatar(
+            this.actors[a.image],
+            a.walk ? "walk" : "stand",
+            a.dir,
+            a.walk ? 2 * a.walk : now,
+            x,
+            y,
+            z,
+          );
+        else
+          this.draw(
+            "actor" + a.image + (a.walk ? "walk" : "stand"),
+            0,
+            x,
+            y,
+            z,
+          );
       }
       if (isPlayer && a.hp)
         this.effect(

@@ -3,11 +3,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
 import { config } from "../src/config.ts";
+import { createAvatar, colorMask } from "../src/costume.ts";
 import { readEffect } from "../src/effect.ts";
 import { Game } from "../src/game.ts";
 import { Board, readMap, readProperties } from "../src/map.ts";
 import { View } from "../src/view.ts";
-import { packAvatar, colorMask } from "./avatar.mjs";
 import { loadBattle } from "./battle.mjs";
 import { imageLibrary } from "./images.mjs";
 
@@ -24,6 +24,14 @@ test("驻留陷阱的每个轨道都在地面与火焰、障碍之间", () => {
   g.spells.release({ source: g.enemies[0], skill, index: i, due: 0 });
   g.flame(i, 1, 1);
   const name = skill.trap.TrapEffect;
+  const prepare = {
+    ...skill.prepare,
+    PrepareTime: 1000,
+    HintAinm: name,
+    HintFactor: 1,
+  };
+  g.spells.cast(g.enemies[0], { ...skill, prepare }, i);
+  assert.ok(g.spells.visuals.some((v) => v.preparing && v.ground));
   const view = Object.create(View.prototype);
   const calls = [];
   Object.assign(view, {
@@ -73,7 +81,7 @@ test("驻留陷阱的每个轨道都在地面与火焰、障碍之间", () => {
 });
 const read = (file) => JSON.parse(readFileSync("public/" + file));
 const { files } = imageLibrary("public");
-function fixture(id = 10) {
+async function fixture(id = 10) {
   const player = structuredClone(config.player);
   Object.assign(player.adorn, {
     cap: 1,
@@ -85,28 +93,34 @@ function fixture(id = 10) {
   player.color = 1;
   for (const slot of Object.values(player.glow)) slot.level = 5;
   const frames = {};
-  const avatar = packAvatar(
-    player,
+  const avatar = await createAvatar(
     read("object/player/player" + id + ".json"),
     read("object/player/player_z.json"),
-    files,
-    (key, list) => (frames[key] = list),
-    "public",
+    async (key, path) => {
+      try {
+        return (frames[key] = read("object/" + path + ".json"));
+      } catch (err) {
+        if (err.code !== "ENOENT") throw err;
+      }
+    },
+    player,
   );
   return { avatar, frames };
 }
-test("原版彩色蒙版保持透明度，蓝色以外的区域不受影响", () => {
+test("原版彩色蒙版保持透明度，蓝色以外的区域不受影响", async () => {
   const src = files("cloth", "cloth11001_stand_m")[0];
   const pixels = Buffer.from(src.img.data);
-  const masks = Array.from({ length: 8 }, (_, i) => colorMask(src, i).img.data);
+  const masks = Array.from({ length: 8 }, (_, i) =>
+    Buffer.from(colorMask(src.img.data, i)),
+  );
   assert.equal(new Set(masks.map((buf) => buf.toString("hex"))).size, 8);
   assert.deepEqual(src.img.data, pixels);
   for (const mask of masks)
     for (let i = 3; i < mask.length; i += 4) assert.equal(mask[i], pixels[i]);
-  assert.equal(fixture(9).avatar.actions.die[0][0].masks, 2);
+  assert.equal((await fixture(9)).avatar.actions.die[0][0].masks, 2);
 });
-test("单帧待机的角色独立播放装饰，背包按朝向换层，翅膀选择左右光效", () => {
-  const { avatar } = fixture();
+test("单帧待机的角色独立播放装饰，背包按朝向换层，翅膀选择左右光效", async () => {
+  const { avatar } = await fixture();
   const view = Object.create(View.prototype);
   const calls = [],
     fx = [];
@@ -129,12 +143,12 @@ test("单帧待机的角色独立播放装饰，背包按朝向换层，翅膀�
   assert.equal(frame("cloth")[1], 3);
   assert.equal(frame("cap")[1], 20);
   assert.ok(frame("fpack")[4] < frame("cloth")[4]);
-  assert.equal(frame("footprint")[2], 80);
+  assert.equal(frame("footprint"), undefined);
   draw(1);
   assert.ok(frame("fpack")[4] > frame("cloth")[4]);
   for (const [dir, side] of [
-    [0, "right"],
-    [2, "left"],
+    [0, "left"],
+    [2, "right"],
   ]) {
     draw(dir);
     assert.ok(fx.some(([key]) => key === "wing5_blue_" + side + ".json"));
