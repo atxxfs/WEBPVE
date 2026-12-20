@@ -144,7 +144,7 @@ export class View {
       dt,
       p,
       !!p.hp && !!p.walk,
-      !!g.board.covers[g.index(p)],
+      !!p.specialAvatar || !!g.board.covers[g.index(p)],
     );
   }
   private drawTrails(g: Game, z: number) {
@@ -443,10 +443,11 @@ export class View {
       const z = cellDepth(cell) + (isPlayer ? 0.04 : 0.02);
       if (!hidden) {
         this.draw("shadow", 0, x - 20, y - 25, 1);
-        if (isPlayer && this.avatar) this.drawPlayer(g, x, y, z);
-        else if (this.actors?.[a.image])
+        const costume = a.specialAvatar && this.actors?.[a.specialAvatar];
+        if (isPlayer && this.avatar && !costume) this.drawPlayer(g, x, y, z);
+        else if (costume || this.actors?.[a.image])
           this.drawAvatar(
-            this.actors[a.image],
+            costume || this.actors[a.image],
             a.walk ? "walk" : "stand",
             a.dir,
             a.walk ? 2 * a.walk : now,

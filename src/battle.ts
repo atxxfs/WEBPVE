@@ -36,8 +36,9 @@ export function buildBattle(
     actors: [],
   };
 
-  // 同编号的配置按原始顺序取最后一项。
-  const table = new Map(items.map((item) => [item.id, item]));
+  // 005ea2f6 顺序查找并在首次匹配时返回，21090 对应狂暴。
+  const table = new Map<number, Items["items"][number]>();
+  for (const item of items) if (!table.has(item.id)) table.set(item.id, item);
   const used = new Set(slots.map((s) => s.icon).filter(Boolean));
   for (const actor of scene.actors)
     for (const skill of actor.skills) used.add(skill.id);

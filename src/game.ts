@@ -29,6 +29,7 @@ export type Actor = {
   y: number;
   dir: number;
   image: number;
+  specialAvatar?: number;
   hp: number;
   max: number;
   walk: number;

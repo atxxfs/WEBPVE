@@ -211,7 +211,11 @@ export class Resources {
       if (entranceIds.has(id))
         tasks.push(this.sheet("trigger" + id, path + "_trigger"));
     }
-    for (const id of new Set(battle.actors.map((a) => a.ImageID))) {
+    const avatarIds = new Set(battle.actors.map((a) => a.ImageID));
+    for (const { modifiers } of Object.values(battle.abilities))
+      if (modifiers.SpecialAvatarType > 0)
+        avatarIds.add(modifiers.SpecialAvatarType);
+    for (const id of avatarIds) {
       tasks.push(
         Promise.all([recipe(String(id)), recipe("_z")]).then(
           async ([r, order]) => {

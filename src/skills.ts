@@ -51,6 +51,7 @@ export interface Ability {
     OffsetX: number;
     OffsetY: number;
     HintAinm: Anim;
+    HintShape: number;
     HintFactor: number;
   };
   trap: {
@@ -72,6 +73,7 @@ export interface Ability {
     Delay: number;
     AffectCount: number;
     AffectTime: number;
+    PropAffectShap: number;
     AffectFactor: number;
     PropAffectObject: number;
   };
@@ -100,6 +102,8 @@ export interface Battle {
 
 type Cast = {
   source: Actor;
+  dir: number;
+  targeted: boolean;
   skill: Ability;
   index: number;
   due: number;
@@ -130,10 +134,14 @@ type Visual = {
   dy: number;
 };
 type Trap = Cast & { effect?: Visual };
-type Pulse = {
-  skillId: number;
+type Status = {
   target: Actor;
-  amount: number;
+  skill: Ability;
+  end: number;
+  stacks: number;
+};
+type Pulse = {
+  status: Status;
   next: number;
   period: number;
   remaining: number;
@@ -147,13 +155,13 @@ export class Spells {
   traps: Trap[] = [];
   pulses: Pulse[] = [];
   flights: Flight[] = [];
-  statuses: { target: Actor; skill: Ability; end: number }[] = [];
+  statuses: Status[] = [];
   active(a: Actor) {
     return this.statuses.filter((s) => s.target === a && s.end > this.game.now);
   }
   bonus(a: Actor, key: string) {
     return this.active(a).reduce(
-      (sum, s) => sum + (s.skill.modifiers[key] ?? 0),
+      (sum, s) => sum + (s.skill.modifiers[key] ?? 0) * s.stacks,
       0,
     );
   }
@@ -176,7 +184,7 @@ export class Spells {
       return false;
     });
     this.pulses = this.pulses.filter(
-      (p) => p.target !== a || !ids.includes(p.skillId),
+      ({ status }) => status.target !== a || !ids.includes(status.skill.id),
     );
     this.visuals = this.visuals.filter(
       (v) => v.actor !== a || !ids.includes(v.skillId ?? -1),
@@ -189,8 +197,12 @@ export class Spells {
   }
   refresh(a: Actor) {
     a.stop = a.reverse = a.haste = a.slow = a.defenseUntil = a.touchUntil = 0;
-    for (const { skill, end } of this.active(a)) {
+    a.specialAvatar = undefined;
+    a.bonus = a.touchBonus = 0;
+    for (const { skill, end, stacks } of this.active(a)) {
       const m = skill.modifiers;
+      // 005fa37a 由 SpecialAvatarType 切换整套外观，解除时恢复原角色。
+      if (m.SpecialAvatarType > 0) a.specialAvatar = m.SpecialAvatarType;
       if (m.CanUseMoveKey === 0) a.stop = Math.max(a.stop, end);
       if (m.IsReversalControl) a.reverse = Math.max(a.reverse, end);
       if (m.SpeedDel < 0) {
@@ -198,16 +210,16 @@ export class Spells {
         a.penalty = m.SpeedDel * config.rules.speedPerPoint;
       }
       if (m.SpeedDel > 0) {
-        a.haste = end;
-        a.bonus = m.SpeedDel * config.rules.speedPerPoint;
+        a.haste = Math.max(a.haste, end);
+        a.bonus += m.SpeedDel * config.rules.speedPerPoint * stacks;
       }
       if (m.Defence) {
         a.defenseBonus = m.Defence;
         a.defenseUntil = end;
       }
       if (m.TouchHarmValue) {
-        a.touchBonus = m.TouchHarmValue;
-        a.touchUntil = end;
+        a.touchBonus += m.TouchHarmValue * stacks;
+        a.touchUntil = Math.max(a.touchUntil, end);
       }
     }
   }
@@ -238,15 +250,25 @@ export class Spells {
     return v;
   }
 
-  // 005fa260 / 005fc5c7 形状 0 采用包含端点的方形。
-  area(center: number, r: number) {
+  // 005fc5c7：0 方形，1 从前一格向前，2 在前一格横扫，3 过中心横扫。
+  area(center: number, r: number, shape = 0, dir = 0) {
     const b = this.game.board,
-      cells = [];
-    for (let row = -r; row <= r; row++)
-      for (let col = -r; col <= r; col++) {
-        const i = b.at(b.x(center) + col, b.y(center) + row);
-        if (i >= 0) cells.push(i);
-      }
+      cells: number[] = [],
+      [dx, dy] = directions[dir];
+    const add = (x: number, y: number) => {
+      const i = b.at(b.x(center) + x, b.y(center) + y);
+      if (i >= 0) cells.push(i);
+    };
+    if (shape === 1) {
+      for (let n = 1; n <= r; n++) add(dx * n, dy * n);
+    } else if (shape === 2 || shape === 3) {
+      const offset = shape === 2 ? 1 : 0;
+      for (let n = -r; n <= r; n++)
+        add(dx * offset + dy * n, dy * offset + dx * n);
+    } else {
+      for (let row = -r; row <= r; row++)
+        for (let col = -r; col <= r; col++) add(col, row);
+    }
     return cells;
   }
   isPreparing(a: Actor) {
@@ -269,13 +291,15 @@ export class Spells {
     );
     if (!s) return;
     const skill = g.battle.abilities[s.id];
-    this.cast(
-      e,
-      skill,
-      g.index(s.target === 1 || s.target === 2 ? g.player : e),
-    );
+    const targeted = s.target === 1 || s.target === 2;
+    this.cast(e, skill, g.index(targeted ? g.player : e), targeted);
   }
-  cast(source: Actor, skill: Ability, index: number) {
+  cast(
+    source: Actor,
+    skill: Ability,
+    index: number,
+    targeted = index !== this.game.index(source),
+  ) {
     const g = this.game,
       p = skill.prepare,
       due = g.now + p.PrepareTime;
@@ -289,9 +313,9 @@ export class Spells {
     // 005fa260 的 AffectFactor 只决定命中范围，与这批动画格子独立。
     const grids =
       p.HintAinm || skill.trigger.GridsAnim
-        ? this.area(index, p.HintFactor)
+        ? this.area(index, p.HintFactor, p.HintShape, source.dir)
         : [];
-    const c = { source, skill, index, due, grids };
+    const c = { source, dir: source.dir, targeted, skill, index, due, grids };
     if (!p.PrepareTime) {
       this.release(c);
       return;
@@ -352,9 +376,9 @@ export class Spells {
       fromY = a.y;
     let dx = (b.x(c.index) + 0.5) * TILE - fromX;
     let dy = (b.y(c.index) + 0.5) * TILE - fromY;
-    if (!dx && !dy && a === g.player) {
-      dx = directions[a.dir][0] * m.MaxMoveDistance * TILE;
-      dy = directions[a.dir][1] * m.MaxMoveDistance * TILE;
+    if (!c.targeted) {
+      dx = directions[c.dir][0] * m.MaxMoveDistance * TILE;
+      dy = directions[c.dir][1] * m.MaxMoveDistance * TILE;
     }
     const distance = Math.hypot(dx, dy);
     if (!distance) return this.fire(c, a);
@@ -461,7 +485,9 @@ export class Spells {
         : [1, 3].includes(t.PropAffectObject)
           ? friends
           : foes;
-    const cells = new Set(this.area(index, t.AffectFactor));
+    const cells = new Set(
+      this.area(index, t.AffectFactor, t.PropAffectShap, c.dir),
+    );
     let targets =
       t.PropAffectObject === 0
         ? [c.source]
@@ -521,28 +547,28 @@ export class Spells {
     if (m.SetTotalPercentHP)
       a.hp = Math.max(1, Math.floor(a.max * m.SetTotalPercentHP));
     if (m.HP > 0) a.hp = Math.min(a.max, a.hp + m.HP);
-    if (m.HP < 0) {
-      g.damage(a, -m.HP);
-      if (t.AffectCount > 1) {
-        const period = Math.floor(t.AffectTime / t.AffectCount);
-        this.pulses.push({
-          target: a,
-          skillId: skill.id,
-          amount: -m.HP,
-          period,
-          next: g.now + period,
-          remaining: t.AffectCount - 1,
-        });
-      }
-    }
-    // 005fa37a 累加糖泡强度，005fab5c / 005faca1 为每次施加单独还原。
-    const old = m.PVEBombPower
-      ? undefined
-      : this.statuses.find((s) => s.target === a && s.skill.id === skill.id);
+    if (m.HP < 0) g.damage(a, -m.HP);
+    // 005a8f29 和 instructions.jsonl 005ba673 分别累加速度、接触伤害。
+    // 005fab5c / 005faca1 在各次施法结束时撤回该次的所有增量。
+    const old =
+      m.PVEBombPower || m.TouchHarmValue
+        ? undefined
+        : this.statuses.find((s) => s.target === a && s.skill.id === skill.id);
+    const status = old ?? { target: a, skill, end, stacks: 1 };
     if (old) old.end = end;
     else {
-      this.statuses.push({ target: a, skill, end });
+      this.statuses.push(status);
       this.enmity(m.Enmity);
+    }
+    // 005f96cd / 005f95bb 以 AffectTime / AffectCount 为周期，沿用首次锁定的目标。
+    if (t.AffectCount > 1 && (m.HP < 0 || m.TouchHarmValue)) {
+      const period = Math.floor(t.AffectTime / t.AffectCount);
+      this.pulses.push({
+        status,
+        period,
+        next: g.now + period,
+        remaining: t.AffectCount - 1,
+      });
     }
     this.refresh(a);
     if (m.SetCurPercentHP)
@@ -582,9 +608,14 @@ export class Spells {
       return false;
     });
     this.pulses = this.pulses.filter((p) => {
-      if (!p.target.hp) return false;
+      const { target, skill } = p.status;
+      if (!target.hp) return false;
       if (p.next > g.now) return true;
-      g.damage(p.target, p.amount);
+      if (skill.modifiers.HP < 0) g.damage(target, -skill.modifiers.HP);
+      if (skill.modifiers.TouchHarmValue) {
+        p.status.stacks++;
+        this.refresh(target);
+      }
       p.next += p.period;
       return --p.remaining > 0;
     });
