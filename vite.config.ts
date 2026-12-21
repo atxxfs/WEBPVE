@@ -44,7 +44,9 @@ export default defineConfig({
   },
   build: {
     copyPublicDir: false,
-    rolldownOptions: { input: ["index.html", "eff_editor.html"] },
+    rolldownOptions: {
+      input: ["index.html", "eff_editor.html", "skill_editor.html"],
+    },
   },
   plugins: [
     {

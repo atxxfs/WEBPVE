@@ -21,7 +21,7 @@ import {
   type Session,
   type Stats,
 } from "./session.ts";
-import type { Battle } from "./skills.ts";
+import type { Battle, Ability } from "./skills.ts";
 
 declare const __GAME_FILES__: {
   maps: string[];
@@ -151,6 +151,19 @@ function tint(image: HTMLImageElement, color: number) {
   c.putImageData(pixels, 0, 0);
   return canvas;
 }
+export function spellEffects(abilities: Ability[]) {
+  const names = new Set<string>();
+  for (const skill of abilities) {
+    const anim = skill.move?.AnimID;
+    if (anim)
+      for (const file of [anim, ...projectileNames(anim)])
+        if (effects.includes(file)) names.add(file);
+    for (const state of [skill.prepare, skill.trap, skill.trigger])
+      for (const name of Object.values(state))
+        if (typeof name === "string" && effects.includes(name)) names.add(name);
+  }
+  return names;
+}
 export class Resources {
   frames: Frames = {};
   actors: Record<number, Avatar> = {};
@@ -171,7 +184,7 @@ export class Resources {
   private async require(key: string, path: string) {
     if (!(await this.sheet(key, path))) throw Error("缺少素材 " + path);
   }
-  private async effect(name: string, folder = "effect") {
+  async effect(name: string, folder = "effect") {
     const effect = readEffect(await json<Effect>(folder + "/" + name));
     this.fx[name] = effect;
     await Promise.all(
@@ -195,6 +208,25 @@ export class Resources {
       ),
     ]);
   }
+  async actor(id: number) {
+    const [r, order] = await Promise.all([recipe(String(id)), recipe("_z")]);
+    this.actors[id] = await createAvatar(
+      r,
+      order,
+      this.sheet,
+      undefined,
+      false,
+      "npc" + id,
+    );
+  }
+  async loadPreviewPlayer() {
+    // player1 的站立和行走均由 10101 部件组成。
+    await Promise.all([
+      this.player({ ...config.player, image: 1 }, false),
+      this.require("trap", "item/item20009_stand"),
+      this.effect(config.rules.hitEffect),
+    ]);
+  }
   async level(board: Board, battle: Battle) {
     const tasks: Promise<unknown>[] = [this.player(config.player, false)];
     const groups =
@@ -215,23 +247,9 @@ export class Resources {
     for (const { modifiers } of Object.values(battle.abilities))
       if (modifiers.SpecialAvatarType > 0)
         avatarIds.add(modifiers.SpecialAvatarType);
-    for (const id of avatarIds) {
-      tasks.push(
-        Promise.all([recipe(String(id)), recipe("_z")]).then(
-          async ([r, order]) => {
-            this.actors[id] = await createAvatar(
-              r,
-              order,
-              this.sheet,
-              undefined,
-              false,
-              "npc" + id,
-            );
-          },
-        ),
-      );
-    }
+    for (const id of avatarIds) tasks.push(this.actor(id));
     const names = new Set([
+      ...spellEffects(Object.values(battle.abilities)),
       "ready.json",
       "playerArrow.json",
       "baozha.json",
@@ -240,16 +258,6 @@ export class Resources {
       "flash2.json",
       config.rules.hitEffect,
     ]);
-    for (const skill of Object.values(battle.abilities)) {
-      const anim = skill.move?.AnimID;
-      if (anim)
-        for (const file of [anim, ...projectileNames(anim)])
-          if (effects.includes(file)) names.add(file);
-      for (const state of [skill.prepare, skill.trap, skill.trigger])
-        for (const name of Object.values(state))
-          if (typeof name === "string" && effects.includes(name))
-            names.add(name);
-    }
     for (const name of names) tasks.push(this.effect(name));
     for (const { icon } of config.slots)
       if (icon)

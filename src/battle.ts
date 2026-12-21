@@ -5,7 +5,7 @@ export type Items = {
   items: {
     id: number;
     Name: string;
-    Description: string;
+    Description: string | 0;
     Tier: number;
     PickedUpState: { InitialInterval: number };
     PrepareState: Ability["prepare"];

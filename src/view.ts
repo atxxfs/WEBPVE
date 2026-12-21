@@ -3,7 +3,7 @@ import { Application, Container, Sprite, Texture } from "pixi.js";
 import { type Avatar, avatarFrame, behindPart } from "./avatar.ts";
 import { config } from "./config.ts";
 import type { readEffect } from "./effect.ts";
-import { type Game, READY_MS, DESTRUCTION_MS } from "./game.ts";
+import { type Actor, type Game, READY_MS, DESTRUCTION_MS } from "./game.ts";
 import { TILE, directions, type Piece } from "./map.ts";
 import { anchor, depth } from "./placement.ts";
 import type { Frames } from "./resources.ts";
@@ -302,7 +302,7 @@ export class View {
       this.pool[j].visible = false;
     this.app.render();
   }
-  render(g: Game) {
+  render(g: Game, shadowOnly?: Actor) {
     this.used = 0;
 
     const p = g.player,
@@ -443,26 +443,28 @@ export class View {
       const z = cellDepth(cell) + (isPlayer ? 0.04 : 0.02);
       if (!hidden) {
         this.draw("shadow", 0, x - 20, y - 25, 1);
-        const costume = a.specialAvatar && this.actors?.[a.specialAvatar];
-        if (isPlayer && this.avatar && !costume) this.drawPlayer(g, x, y, z);
-        else if (costume || this.actors?.[a.image])
-          this.drawAvatar(
-            costume || this.actors[a.image],
-            a.walk ? "walk" : "stand",
-            a.dir,
-            a.walk ? 2 * a.walk : now,
-            x,
-            y,
-            z,
-          );
-        else
-          this.draw(
-            "actor" + a.image + (a.walk ? "walk" : "stand"),
-            0,
-            x,
-            y,
-            z,
-          );
+        if (a !== shadowOnly) {
+          const costume = a.specialAvatar && this.actors?.[a.specialAvatar];
+          if (isPlayer && this.avatar && !costume) this.drawPlayer(g, x, y, z);
+          else if (costume || this.actors?.[a.image])
+            this.drawAvatar(
+              costume || this.actors[a.image],
+              a.walk ? "walk" : "stand",
+              a.dir,
+              a.walk ? 2 * a.walk : now,
+              x,
+              y,
+              z,
+            );
+          else
+            this.draw(
+              "actor" + a.image + (a.walk ? "walk" : "stand"),
+              0,
+              x,
+              y,
+              z,
+            );
+        }
       }
       if (isPlayer && a.hp)
         this.effect(

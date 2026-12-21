@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>技能编辑器 · WebPVE</title>
+    <link rel="stylesheet" href="./src/eff-editor/editor.css" />
+    <link rel="stylesheet" href="./src/skill-editor/editor.css" />
+  </head>
+  <body>
+    <header>
+      <h1>
+        <svg class="logo" viewBox="0 0 36 36" fill="none">
+          <path fill="#a587ff" d="M19 1 4 21h11L12 35l20-23H20z" />
+          <path
+            fill="#e5dbff"
+            d="m19 1-3 15h10L12 35l3-14H4zM29 0l2 4 4 2-4 2-2 4-2-4-4-2 4-2z"
+          /></svg
+        >技能编辑器
+      </h1>
+      <div class="file">
+        <i data-icon="folder"></i
+        ><select
+          id="files"
+          aria-label="打开内置技能"
+          title="从 errorPPP.json 选择"
+        ></select
+        ><span id="dirty" hidden title="尚未保存"></span>
+      </div>
+      <button id="new" data-icon="plus">新建</button>
+      <div class="spacer"></div>
+      <button id="upload" data-icon="upload" title="导入 errorPPPExtra.json">
+        导入集合
+      </button>
+      <input type="file" accept=".json" hidden id="local" />
+      <button
+        class="primary"
+        id="download"
+        data-icon="download"
+        disabled
+        title="下载 errorPPPExtra.json"
+      >
+        下载集合
+      </button>
+    </header>
+    <main>
+      <aside class="left">
+        <div class="heading">
+          <h2 data-icon="edit">基础信息</h2>
+          <small id="origin"></small
+          ><button id="draftEye" class="plain eye"></button>
+        </div>
+        <div class="fields two" id="base">
+          <label class="wide" title="Name"
+            >技能名称<input id="Name" required autocomplete="off"
+          /></label>
+          <label title="id"
+            >自定义 ID<input
+              id="id"
+              inputmode="numeric"
+              required
+              pattern="22[0-9]{3}"
+              placeholder="22000～22999"
+              autocomplete="off"
+          /></label>
+          <label title="Tier">冷却组<select id="Tier"></select></label>
+          <label class="wide" title="Description"
+            >描述<textarea id="Description" rows="2"></textarea>
+          </label>
+          <button class="wide" id="save" data-icon="plus">保存到集合</button>
+        </div>
+        <section class="collection">
+          <div class="heading">
+            <h2 data-icon="layers">自定义集合</h2>
+            <b id="count">0</b><small id="persist"></small>
+          </div>
+          <div id="list" class="list"></div>
+          <small class="hint" data-icon="eye"
+            >眼睛只控制预览，隐藏项仍会导出</small
+          >
+        </section>
+      </aside>
+      <article>
+        <div class="globals">
+          <h2 data-icon="sliders">技能预览</h2>
+          <b id="visible"></b>
+          <div class="spacer"></div>
+          <label
+            >施法者<select id="caster">
+              <option value="npc">NPC</option>
+              <option value="player">玩家</option>
+            </select></label
+          >
+          <label
+            >施法点<select id="target">
+              <option value="auto">自动</option>
+              <option value="self">自身脚下</option>
+              <option value="other">对方脚下</option>
+            </select></label
+          >
+        </div>
+        <div
+          id="stage"
+          tabindex="0"
+          aria-label="技能预览，方向键或 WASD 移动玩家"
+        >
+          <div class="overlay">
+            <div id="status">正在加载预览…</div>
+            <div class="tools">
+              <button
+                class="plain"
+                id="grid"
+                data-icon="grid"
+                title="显示或隐藏网格"
+                aria-pressed="true"
+              ></button>
+              <button
+                class="plain"
+                id="audio"
+                title="开关声音"
+                aria-label="开关声音"
+                aria-pressed="true"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M3 9h4l6-5v16l-6-5H3z" />
+                  <path class="on" d="M16 8q4 4 0 8M19 5q7 7 0 14" />
+                  <path class="off" d="m16 9 6 6m-6 0 6-6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div id="npc" class="badge">NPC</div>
+          <div class="badge" id="player">玩家 · 10101</div>
+          <div id="npcHit" class="damage"></div>
+          <div id="playerHit" class="damage"></div>
+          <div class="bottom">
+            <div id="warning" hidden></div>
+            <span><kbd>WASD</kbd> 或 <kbd>方向键</kbd> 移动玩家</span
+            ><span>∞ 无限生命</span>
+          </div>
+        </div>
+        <footer>
+          <div class="time">
+            <strong id="now">0</strong> ms <small id="phase"></small>
+            <div class="spacer"></div>
+            <select id="loop" aria-label="循环模式">
+              <option value="quick">快速循环</option>
+              <option value="table">按表冷却</option>
+            </select>
+            <select id="speed" aria-label="预览速度">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option>
+            </select>
+          </div>
+          <div class="ruler"><div id="bar"></div></div>
+          <div class="controls">
+            <button id="home" data-icon="home" title="回到 0 毫秒并暂停">
+              归零
+            </button>
+            <button id="play" class="primary" aria-label="播放或暂停"></button>
+            <button id="next" data-icon="next" title="前进 10 毫秒">
+              10 ms
+            </button>
+          </div>
+        </footer>
+      </article>
+      <aside class="right">
+        <div class="heading">
+          <h2 data-icon="settings">技能参数</h2>
+          <button id="expand" class="plain">全部展开</button>
+        </div>
+        <div id="inspector"></div>
+      </aside>
+    </main>
+    <div role="status" id="message" hidden></div>
+    <script type="module" src="./src/skill-editor/main.ts"></script>
+  </body>
+</html>
