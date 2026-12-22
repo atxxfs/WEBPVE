@@ -12,7 +12,13 @@ import {
 } from "./costume.ts";
 import { cues, type SoundBank } from "./cues.ts";
 import { readEffect, projectileNames, type Effect } from "./effect.ts";
-import { Board, readMap, readProperties, entranceIds } from "./map.ts";
+import {
+  Board,
+  readMap,
+  readProperties,
+  entranceIds,
+  elementPath,
+} from "./map.ts";
 import {
   levelIcons,
   parts,
@@ -208,14 +214,14 @@ export class Resources {
       ),
     ]);
   }
-  async actor(id: number) {
+  async actor(id: number, preview = false) {
     const [r, order] = await Promise.all([recipe(String(id)), recipe("_z")]);
     this.actors[id] = await createAvatar(
       r,
       order,
       this.sheet,
       undefined,
-      false,
+      preview,
       "npc" + id,
     );
   }
@@ -227,22 +233,20 @@ export class Resources {
       this.effect(config.rules.hitEffect),
     ]);
   }
+  async mapElement(id: number) {
+    const path = elementPath(id);
+    await Promise.all([
+      this.require("tile" + id, path + "_stand"),
+      this.sheet("die" + id, path + "_die"),
+      entranceIds.has(id)
+        ? this.sheet("trigger" + id, path + "_trigger")
+        : undefined,
+    ]);
+  }
   async level(board: Board, battle: Battle) {
     const tasks: Promise<unknown>[] = [this.player(config.player, false)];
-    const groups =
-      "- desert snow town mine water field bomb bun pig treasure match sculpture machine box practice exploration common pve tank".split(
-        " ",
-      );
-    for (const id of new Set(board.pieces.map((p) => p.info.id))) {
-      const path =
-        "mapElem/" + groups[Math.floor(id / 1000)] + "/elem" + (id % 1000);
-      tasks.push(
-        this.require("tile" + id, path + "_stand"),
-        this.sheet("die" + id, path + "_die"),
-      );
-      if (entranceIds.has(id))
-        tasks.push(this.sheet("trigger" + id, path + "_trigger"));
-    }
+    for (const id of new Set(board.pieces.map((p) => p.info.id)))
+      tasks.push(this.mapElement(id));
     const avatarIds = new Set(battle.actors.map((a) => a.ImageID));
     for (const { modifiers } of Object.values(battle.abilities))
       if (modifiers.SpecialAvatarType > 0)

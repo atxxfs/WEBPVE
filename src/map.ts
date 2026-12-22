@@ -1,4 +1,13 @@
 export const TILE = 40;
+export const elementGroups =
+  "- desert snow town mine water field bomb bun pig treasure match sculpture machine box practice exploration common pve tank".split(
+    " ",
+  );
+export function elementPath(id: number) {
+  return (
+    "mapElem/" + elementGroups[Math.floor(id / 1000)] + "/elem" + (id % 1000)
+  );
+}
 export const directions = [
   [1, 0],
   [0, -1],
@@ -52,7 +61,7 @@ export function readProperties(text: string) {
   return types;
 }
 
-interface Level {
+export interface Level {
   music: string;
   battle: string | null;
   width: number;

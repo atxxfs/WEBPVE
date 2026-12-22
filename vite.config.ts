@@ -39,13 +39,23 @@ const audio = ["sound", "music"].flatMap((dir) =>
 export default defineConfig({
   base: "./",
   define: {
+    __LEVEL_FILES__: JSON.stringify(
+      files("level")
+        .filter((f) => /\.json$/i.test(f))
+        .sort(),
+    ),
     __EDITOR_FILES__: JSON.stringify({ magic, effects }),
     __GAME_FILES__: JSON.stringify({ maps, images, effects, audio, sheets }),
   },
   build: {
     copyPublicDir: false,
     rolldownOptions: {
-      input: ["index.html", "eff_editor.html", "skill_editor.html"],
+      input: [
+        "index.html",
+        "eff_editor.html",
+        "skill_editor.html",
+        "level_editor.html",
+      ],
     },
   },
   plugins: [

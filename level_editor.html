@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>地图编辑器 · WebPVE</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/level-editor/editor.css" />
+  </head>
+  <body>
+    <header>
+      <h1>
+        <svg viewBox="0 0 36 36" class="logo" fill="none">
+          <path fill="#287d84" d="m2 22 16-8 16 8v4l-16 8-16-8z" />
+          <path fill="#52cdb2" d="m2 17 16-8 16 8v3l-16 8-16-8z" />
+          <path fill="#96f7d9" d="M2 12 18 4l16 8-16 8z" />
+          <path fill="#124953" d="m18 9 6 3-6 3-6-3z" /></svg
+        >地图编辑器
+      </h1>
+      <div class="library">
+        <i data-icon="folder"></i
+        ><select id="maps" aria-label="选择内置地图"></select>
+      </div>
+      <span id="dirty" hidden>未保存</span>
+      <div class="grow"></div>
+      <input type="file" id="local" accept=".zip,application/zip" hidden />
+      <button id="load" data-icon="upload">加载 ZIP</button>
+      <button class="primary" id="save" disabled data-icon="download">
+        保存 ZIP
+      </button>
+    </header>
+    <main>
+      <article>
+        <div class="bar">
+          <label class="name"
+            >文件名<input
+              id="name"
+              required
+              pattern="[A-Za-z0-9_]+"
+              autocomplete="off"
+              placeholder="字母、数字、下划线"
+              title="仅允许英文字母、数字和下划线"
+          /></label>
+          <small id="size"></small>
+          <div class="grow"></div>
+          <button
+            class="plain"
+            id="undo"
+            title="撤销 Ctrl+Z"
+            data-icon="back"
+            disabled
+          ></button>
+          <button
+            class="plain flip"
+            id="redo"
+            title="重做 Ctrl+Shift+Z"
+            data-icon="back"
+            disabled
+          ></button>
+          <span class="divider"></span>
+          <button
+            class="plain"
+            id="grid"
+            title="辅助网格"
+            data-icon="grid"
+            aria-pressed="false"
+          ></button>
+          <button
+            class="plain"
+            id="out"
+            title="缩小"
+            data-icon="minus"
+          ></button>
+          <button class="plain" id="scale" title="原始比例">100%</button>
+          <button class="plain" id="in" title="放大" data-icon="plus"></button>
+          <button class="plain" id="fit" title="适应窗口" data-icon="fit">
+            全图
+          </button>
+        </div>
+        <div
+          id="stage"
+          tabindex="0"
+          aria-label="地图画布，使用 WASD 或方向键平移，滚轮缩放"
+        ></div>
+        <div id="busy" role="status">正在读取地图…</div>
+        <div id="message" role="status" hidden></div>
+        <footer>
+          <div class="line keys">
+            <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd
+            ><span>或方向键平移</span>
+          </div>
+          <span class="scroll">滚轮缩放</span>
+          <div class="grow"></div>
+          <span id="tip"></span>
+          <span class="divider"></span>
+          <span id="coords">行 —　列 —</span>
+        </footer>
+      </article>
+      <aside>
+        <nav aria-label="编辑工具" role="tablist">
+          <button
+            role="tab"
+            data-tab="meta"
+            aria-selected="true"
+            data-icon="sliders"
+          >
+            元信息
+          </button>
+          <button role="tab" data-tab="items" data-icon="layers">
+            物件编辑
+          </button>
+          <button role="tab" data-tab="battle">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0" /></svg
+            >战场编辑
+          </button>
+        </nav>
+        <div class="panel" id="meta" role="tabpanel">
+          <section>
+            <div class="line">
+              <h2>地图尺寸</h2>
+              <div class="grow"></div>
+              <small>每格 40 × 40 px</small>
+            </div>
+            <div class="row dimensions">
+              <label
+                >宽度 <small>width</small
+                ><input type="number" id="width" min="1" max="256" required
+              /></label>
+              <b>×</b>
+              <label
+                >高度 <small>height</small
+                ><input type="number" id="height" min="1" max="256" required
+              /></label>
+              <button id="resize">应用</button>
+            </div>
+          </section>
+          <section>
+            <div class="line">
+              <h2>玩家出生点</h2>
+              <span class="count" id="assigned"></span>
+              <div class="grow"></div>
+              <small>固定 4 人</small>
+            </div>
+            <p>选择一个玩家，在地图上点击出生位置。也可以逐个确认原有坐标。</p>
+            <div id="spawns"></div>
+            <div id="spawnHelp" class="hint"></div>
+          </section>
+          <section id="summary">
+            <h2>地图概览</h2>
+            <div id="stats"></div>
+          </section>
+        </div>
+        <div class="panel" id="items" role="tabpanel" hidden>
+          <section>
+            <div class="line">
+              <h2>放置参数</h2>
+              <div class="grow"></div>
+              <small>仅用于新物件</small>
+            </div>
+            <div class="row">
+              <label
+                >目标层 Layer<select id="layer">
+                  <option value="0">0 · 遮挡层</option>
+                  <option value="1" selected>1 · 物件层</option>
+                  <option value="2">2 · 地面层</option>
+                </select></label
+              >
+              <label
+                >可破坏 Breakable<select id="breakable">
+                  <option value="0">否</option>
+                  <option value="1">是</option>
+                </select></label
+              >
+            </div>
+            <p>
+              左键放置，右键删除当前层物件。按住拖动可连续操作，红色表示占用或越界。
+            </p>
+          </section>
+          <section>
+            <div class="line">
+              <h2 data-icon="eye">显示筛选</h2>
+              <div class="grow"></div>
+              <button class="link" id="clearFilters">全部显示</button>
+            </div>
+            <div class="row">
+              <select aria-label="按图层筛选" id="filterLayer">
+                <option value="-1">所有图层</option>
+                <option value="0">0 · 遮挡层</option>
+                <option value="1">1 · 物件层</option>
+                <option value="2">2 · 地面层</option>
+              </select>
+              <select aria-label="按可破坏标记筛选" id="filterBreak">
+                <option value="-1">全部属性</option>
+                <option value="1">仅可破坏</option>
+                <option value="0">仅不可破坏</option>
+              </select>
+            </div>
+            <p id="filterHint"></p>
+          </section>
+          <section class="palette">
+            <div class="line">
+              <h2>物件库</h2>
+              <span class="count" id="total"></span>
+              <div class="grow"></div>
+              <select id="group" aria-label="mapElem 子目录"></select>
+            </div>
+            <div id="choice"></div>
+            <div id="tiles"></div>
+            <p>
+              缺少占格属性的素材仅供预览。游戏按物件的 life
+              和碰撞层计算破坏效果，Breakable 标记仅用于存档和筛选。
+            </p>
+          </section>
+        </div>
+        <div id="battle" role="tabpanel" class="panel" hidden></div>
+      </aside>
+    </main>
+    <script type="module" src="./src/level-editor/main.ts"></script>
+  </body>
+</html>
